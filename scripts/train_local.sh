@@ -1,0 +1,205 @@
+#!/bin/bash
+# Tetris PPO 本机续训常驻驱动（launchd 调用）。
+#
+# 设计：
+#   1. 分段跑：每个进程只跑 CHUNK 个 update，跑完立刻做一次评估，再起下一段。
+#      这样任何时刻被 kill 都只损失最多 CHUNK 个 update 的进度。
+#   2. 断点续跑：update 号存在 <CKPT>/meta.txt，训练侧每个 update 都写快照
+#      （--snapshot-every 1），重启后自动从最新 update 继续。
+#   3. 崩溃恢复：每次成功后把 checkpoint 复制到 *_last_good；连续失败两次
+#      就回滚到 last_good 再继续。
+#   4. 日志：logs/train.log（训练输出）、logs/eval.log（评估原始输出）、
+#      logs/eval_history.csv（一行一次评估，方便对比）、logs/status.txt。
+#
+# 可用环境变量覆盖参数，默认值见下。
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BIN="$ROOT/build/tetris_ai_train"
+EVAL_BIN="$ROOT/build/tetris_ai_eval"
+
+CKPT="${CKPT_DIR:-$ROOT/ckpt_bc_ppo_local}"
+SEED_CKPT="${SEED_CKPT:-$ROOT/ckpt_bc_ppo}"   # 首次启动时的种子权重
+LAST_GOOD="${CKPT}_last_good"
+LOGDIR="${LOGDIR:-$ROOT/logs}"
+
+TRAIN_LOG="$LOGDIR/train.log"
+EVAL_LOG="$LOGDIR/eval.log"
+CSV="$LOGDIR/eval_history.csv"
+STATUS="$LOGDIR/status.txt"
+PIDFILE="$LOGDIR/train.pid"
+
+# 训练参数（与 ckpt_bc_ppo 的元信息一致：hidden 256 / state-features zero）
+CHUNK="${CHUNK:-10}"           # 每个进程跑几个 update
+GAMES="${GAMES:-4}"            # 每个 update 的自我对局数
+MAX_STEPS="${MAX_STEPS:-4000}" # 每局步数上限（训练视界，截断处用 V(s_T) bootstrap）
+EPOCHS="${EPOCHS:-3}"
+MB="${MB:-1024}"
+LR="${LR:-2e-4}"
+ENT="${ENT:-0.02}"
+GAMMA="${GAMMA:-0.999}"         # 有效视野 1/(1-gamma)：0.997→333 步，0.999→1000 步
+DEATH="${DEATH:--50}"
+SURVIVAL="${SURVIVAL:-0.02}"
+THREADS="${THREADS:-4}"        # rollout 线程数
+OMP_THREADS="${OMP_THREADS:-4}"
+HIDDEN="${HIDDEN:-256}"
+SF="${SF:-zero}"
+
+# 评估参数
+EVAL_GAMES="${EVAL_GAMES:-10}"
+EVAL_PIECES="${EVAL_PIECES:-10000}"
+EVAL_SEED="${EVAL_SEED:-4001}"
+MILESTONE="${MILESTONE:-25}"          # 每跨过 N 个 update 做一次长评估
+MILESTONE_GAMES="${MILESTONE_GAMES:-5}"
+MILESTONE_PIECES="${MILESTONE_PIECES:-30000}"
+
+mkdir -p "$LOGDIR" "$CKPT"
+
+log() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$TRAIN_LOG"; }
+
+meta_update() {
+  local u
+  u=$(awk '$1=="update"||$1=="updates"{print $2; exit}' "$CKPT/meta.txt" 2>/dev/null)
+  echo "${u:-0}"
+}
+
+ensure_ckpt() {
+  if [ ! -f "$CKPT/actor.pt" ]; then
+    log "seed ckpt: $SEED_CKPT -> $CKPT"
+    cp -f "$SEED_CKPT/actor.pt" "$CKPT/actor.pt"
+    cp -f "$SEED_CKPT/critic.pt" "$CKPT/critic.pt"
+    [ -f "$SEED_CKPT/meta.txt" ] && cp -f "$SEED_CKPT/meta.txt" "$CKPT/meta.txt"
+  fi
+}
+
+save_last_good() {
+  mkdir -p "$LAST_GOOD"
+  for f in actor.pt critic.pt optim.pt meta.txt; do
+    [ -f "$CKPT/$f" ] && cp -f "$CKPT/$f" "$LAST_GOOD/$f"
+  done
+}
+
+restore_last_good() {
+  [ -f "$LAST_GOOD/actor.pt" ] || return 0
+  log "rollback: $LAST_GOOD -> $CKPT"
+  for f in actor.pt critic.pt optim.pt meta.txt; do
+    [ -f "$LAST_GOOD/$f" ] && cp -f "$LAST_GOOD/$f" "$CKPT/$f"
+  done
+}
+
+csv_header() {
+  [ -s "$CSV" ] || echo "time,update,kind,games,max_pieces,mean_score,mean_lines,mean_pieces,deaths,hit_cap" >"$CSV"
+}
+
+run_eval() {  # $1=kind $2=games $3=max_pieces
+  local kind=$1 g=$2 p=$3 out row u
+  u=$(meta_update)
+  log "eval($kind) start: update=$u games=$g max_pieces=$p"
+  out=$("$EVAL_BIN" --ckpt "$CKPT" --hidden "$HIDDEN" --state-features "$SF" \
+        --backend cpu --max-pieces "$p" --games "$g" --seed "$EVAL_SEED" 2>&1)
+  printf '%s\n---\n' "$out" >>"$EVAL_LOG"
+  row=$(printf '%s\n' "$out" | awk '/^summary/{
+        for (i = 2; i <= NF; i++) { split($i, kv, "="); m[kv[1]] = kv[2] }
+        printf "%s,%s,%s,%s,%s", m["mean_score"], m["mean_lines"], \
+               m["mean_pieces"], m["deaths"], m["hit_cap"] }')
+  if [ -z "$row" ]; then
+    log "eval($kind) FAILED: $(printf '%s' "$out" | tail -2 | tr '\n' ' ')"
+    return 1
+  fi
+  printf '%s,%s,%s,%s,%s,%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$u" "$kind" "$g" "$p" "$row" >>"$CSV"
+  log "eval($kind) done: $row  (score,lines,pieces,deaths,hit_cap)"
+}
+
+write_status() {  # $1=update $2=chunk_seconds $3=updates_done $4=状态说明
+  local per="?"
+  [ "${3:-0}" -gt 0 ] && per=$(( $2 / $3 ))
+  {
+    echo "time            : $(date '+%Y-%m-%d %H:%M:%S')"
+    echo "checkpoint      : $CKPT"
+    echo "update          : $1"
+    echo "state           : ${4:-unknown}"
+    [ "${3:-0}" -gt 0 ] && echo "last_chunk      : $3 updates in $2s (${per}s/update)"
+    echo "training        : games=$GAMES max_steps=$MAX_STEPS epochs=$EPOCHS mb=$MB lr=$LR threads=$THREADS"
+    echo "last_eval       : $(tail -1 "$CSV")"
+    echo "csv             : $CSV"
+  } >"$STATUS"
+}
+
+on_term() {
+  log "supervisor received TERM/INT, stopping"
+  [ -n "${child:-}" ] && kill -TERM "$child" 2>/dev/null
+  rm -rf "$LOCKDIR" 2>/dev/null
+  exit 0
+}
+trap on_term TERM INT
+
+# 单实例锁：防止 launchd / 手动启动同时跑两份训练写同一个 checkpoint
+LOCKDIR="$CKPT/.supervisor.lock"
+if ! mkdir "$LOCKDIR" 2>/dev/null; then
+  other=$(cat "$LOCKDIR/pid" 2>/dev/null || true)
+  if [ -n "$other" ] && kill -0 "$other" 2>/dev/null; then
+    log "another supervisor already running (pid $other), exiting"
+    exit 0
+  fi
+  rm -rf "$LOCKDIR"
+  mkdir -p "$LOCKDIR"
+fi
+echo $$ >"$LOCKDIR/pid"
+
+echo $$ >"$PIDFILE"
+log "=== supervisor start (pid $$) ckpt=$CKPT chunk=$CHUNK ==="
+csv_header
+
+# 首次运行：先给种子权重做一次基线评估，方便以后对比
+csv_lines=$(wc -l <"$CSV" | tr -d ' ')
+if [ "$csv_lines" -le 1 ]; then
+  ensure_ckpt
+  run_eval baseline "$EVAL_GAMES" "$EVAL_PIECES"
+fi
+
+fails=0
+while :; do
+  ensure_ckpt
+  U=$(meta_update)
+  TARGET=$((U + CHUNK))
+  log "chunk start: update=$U -> $TARGET"
+  write_status "$U" 0 0 "running chunk $U->$TARGET (pid $$)"
+  t0=$(date +%s)
+
+  OMP_NUM_THREADS="$OMP_THREADS" "$BIN" \
+    --resume "$CKPT" --out "$CKPT" \
+    --hidden "$HIDDEN" --state-features "$SF" --backend cpu \
+    --threads "$THREADS" --games "$GAMES" --max-steps "$MAX_STEPS" \
+    --epochs "$EPOCHS" --mb "$MB" --lr "$LR" --ent "$ENT" --gamma "$GAMMA" \
+    --death-penalty "$DEATH" --survival-bonus "$SURVIVAL" \
+    --updates "$TARGET" --snapshot-every 1 >>"$TRAIN_LOG" 2>&1 &
+  child=$!
+  wait "$child"
+  rc=$?
+
+  U2=$(meta_update)
+  dt=$(( $(date +%s) - t0 ))
+
+  if [ "$rc" -eq 0 ] && [ "$U2" -gt "$U" ]; then
+    fails=0
+    save_last_good
+    log "chunk done: update=$U2 (+$((U2 - U))) in ${dt}s"
+    write_status "$U2" "$dt" "$((U2 - U))" "chunk done, eval/eval-run next"
+    run_eval chunk "$EVAL_GAMES" "$EVAL_PIECES"
+    if [ $((U2 / MILESTONE)) -gt $((U / MILESTONE)) ]; then
+      run_eval milestone "$MILESTONE_GAMES" "$MILESTONE_PIECES"
+    fi
+    if [ "${RUN_ONCE:-0}" = "1" ]; then
+      log "RUN_ONCE=1: exit after one chunk"
+      exit 0
+    fi
+  else
+    fails=$((fails + 1))
+    log "chunk FAILED: rc=$rc update=$U2 (consecutive failures=$fails)"
+    if [ "$fails" -ge 2 ]; then
+      restore_last_good
+      fails=0
+    fi
+    sleep 15
+  fi
+done
