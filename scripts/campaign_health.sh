@@ -31,8 +31,8 @@ for f in logs/hunt_g12_5011.log logs/hunt_g12_9001.log \
   fi
 done
 
-for label in eval-5015 eval-5016 eval-g117 eval-5005 seedhunt huntstoch tetris-train; do
-  if launchctl list | grep -q "com.mingming.$label$"; then
+for label in eval-5015 eval-5016 eval-g117 eval-5005 seedhunt huntstoch train; do
+  if launchctl list | grep -q "com.mingming.tetris-$label$"; then
     printf 'agent %-22s loaded\n' "$label"
   else
     printf 'agent %-22s NOT LOADED\n' "$label"
