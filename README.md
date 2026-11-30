@@ -275,6 +275,33 @@ into `logs/best_history.log` (override with `LABEL` / `HISTORY`).
 `bash scripts/campaign_status.sh` prints one screen for the running campaigns
 (last progress, state mtimes, launchd agents, record comparison).
 
+#### Record hunt (seed hunter)
+
+The model record 426,204,840 was set by `ckpt_bc_ppo` (update 802, byte-identical
+to `ckpt_best_auto`) + the 12/8 latch guard on seed 5005: 5,974,009 pieces until
+natural death, a steady 70-72 points/piece. With that config survival is decided
+almost entirely by the seed (5001-5016 swept: 32K to 5.97M pieces at unchanged
+density), so raising the record is a **seed search**:
+
+* `scripts/seed_hunt.sh` walks untried seeds from `logs/seed_hunt_seeds.txt`, one
+  checkpoint per seed (`logs/state_hunt_g12_N.state`), appending outcomes to
+  `logs/seed_hunt_ledger.log` — the ledger is a crash-safe cursor, so a restart
+  skips completed seeds. When the list is exhausted it idles and re-reads the
+  file every 10 minutes, so new seeds need no restart. Agent:
+  `com.mingming.tetris-seedhunt` (greedy).
+* Add `ARGS_EXTRA=--stochastic` to run the same hunter as a sampling lane
+  (seeds 9001-9020, agent `com.mingming.tetris-huntstoch`) that explores
+  entirely different trajectories at ~67 points/piece.
+* `bash scripts/campaign_health.sh` flags a campaign log with no output for
+  20 minutes (QoS starvation strikes silently) or a missing launchd agent; run
+  it every session and after a reboot.
+* `ckpt_bc_ppo_local` is the live self-play PPO output (update 1205 died at
+  68,135 pieces on seed 5011); it has not beaten u802 yet and stays an
+  exploration lane.
+* The teacher (`--heuristic`, default weights) is the absolute score engine:
+  ~21.4 points/piece deathless on seed 5002, now rerunning with a 500M-piece
+  cap (about 10.6B points at cap).
+
 ```bash
 BIN=./build/tetris_ai_eval OUT=logs/eval_x.log STATE=logs/x.state MAXP=100000000 \
 ARGS="--ckpt ckpt_dagger1_iter4 --hidden 256 --state-features zero --backend cpu \

@@ -253,6 +253,26 @@ cmake --build build -j --target tetris_ai_eval
 1 亿块以上的长跑不会溢出。`bash scripts/campaign_status.sh` 一屏查看各 campaign 进度、
 存档时间、launchd 进程与纪录对比。
 
+#### 纪录狩猎（seed hunter）
+
+模型纪录 426,204,840 由 `ckpt_bc_ppo`（update 802，与 `ckpt_best_auto` 权重二进制相同）
++ 12/8 锁存守卫在 seed 5005 取得：5,974,009 块自然死亡，密度稳定在 70-72 分/块。同一配置
+下存活块数几乎完全由 seed 决定（已扫 5001-5016：3.2 万到 597 万块不等，密度基本不变），
+所以刷新纪录的关键是**种子搜索**：
+
+* `scripts/seed_hunt.sh`：按 `logs/seed_hunt_seeds.txt` 顺序跑未尝试的 seed，每 seed 独立
+  存档 `logs/state_hunt_g12_N.state`，结果追加到 `logs/seed_hunt_ledger.log`——它就是
+  崩溃安全的游标，重启后自动跳过已完成的 seed。列表耗尽时原地待机并定期重读列表，追加新
+  seed 无需重启。launchd 代理：`com.mingming.tetris-seedhunt`（贪心）。
+* 同一脚本加 `ARGS_EXTRA=--stochastic` 即随机采样通道（seed 9001-9020，代理
+  `com.mingming.tetris-huntstoch`），探索与贪心完全不同的轨迹（密度约 67 分/块）。
+* `bash scripts/campaign_health.sh`：某 campaign 日志 20 分钟无输出（疑似被系统饿死）或
+  launchd 代理掉线时报警；每轮迭代和重启后先跑这个。
+* `ckpt_bc_ppo_local` 是自对弈 PPO 的持续更新结果（update 1205 实测 seed 5011 只活
+  68,135 块），目前不如 u802，仅作探索通道。
+* 教师（`--heuristic`，默认权重）是绝对分数的引擎：约 21.4 分/块、seed 5002 零死亡；
+  现以 5 亿块上限重跑（满额约 106 亿分）。
+
 CMake（需 LibTorch）：额外目标 `tetris_ai_eval`。
 
 ## 网页演示服务（step 驱动）
