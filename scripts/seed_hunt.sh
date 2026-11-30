@@ -17,6 +17,7 @@ MAXP=${MAXP:-200000000}
 SAVE_EVERY=${SAVE_EVERY:-100000}
 LEDGER=${LEDGER:-logs/seed_hunt_ledger.log}
 SEEDS_FILE=${SEEDS_FILE:-logs/seed_hunt_seeds.txt}
+ARGS_EXTRA=${ARGS_EXTRA:-}
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
 mkdir -p logs
 
@@ -38,7 +39,7 @@ for s in "${seeds[@]}"; do
     nice -n 15 "$BIN" --ckpt ckpt_bc_ppo --hidden 256 --state-features zero \
       --backend cpu --seed "$s" --guard --guard-height 12 --guard-holes 8 \
       --games 1 --max-pieces "$MAXP" --state-ckpt "$st" \
-      --save-every "$SAVE_EVERY" >>"$log" 2>&1 </dev/null
+      --save-every "$SAVE_EVERY" $ARGS_EXTRA >>"$log" 2>&1 </dev/null
     fin=$(grep -E '^score=' "$log" | tail -1)
     [ -n "$fin" ] && break
     echo "[hunt] seed=$s attempt $try exited without a final line; resuming in 20s"
