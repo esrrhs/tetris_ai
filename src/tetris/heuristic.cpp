@@ -1,10 +1,48 @@
 #include "tetris/heuristic.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <limits>
 
 namespace tetris {
 namespace {
+
+// Dellacherie-style weights. Overridable for teacher search experiments:
+//   TETRIS_H_WEIGHTS="landing,eroded,rowTrans,colTrans,holes,wells,maxHeight"
+// (parsed once; empty/invalid → defaults). Density-vs-survival trade-offs can
+// then be swept with `--heuristic` without rebuilding.
+struct Weights {
+  double landing = -4.500158825;
+  double eroded = 3.418126810;
+  double rowTrans = -3.217888286;
+  double colTrans = -9.348695305;
+  double holes = -7.899265427;
+  double wells = -3.385597225;
+  double maxHeight = -0.30;
+};
+
+const Weights& GetWeights() {
+  static const Weights w = [] {
+    Weights d;
+    const char* e = std::getenv("TETRIS_H_WEIGHTS");
+    if (e && *e) {
+      double v[7];
+      if (std::sscanf(e, "%lf,%lf,%lf,%lf,%lf,%lf,%lf", &v[0], &v[1], &v[2],
+                      &v[3], &v[4], &v[5], &v[6]) == 7) {
+        d.landing = v[0];
+        d.eroded = v[1];
+        d.rowTrans = v[2];
+        d.colTrans = v[3];
+        d.holes = v[4];
+        d.wells = v[5];
+        d.maxHeight = v[6];
+      }
+    }
+    return d;
+  }();
+  return w;
+}
 
 struct Feats {
   double rowTrans = 0;
@@ -78,10 +116,10 @@ double HeuristicOptionScore(const Game& g, const LegalOption& opt) {
   Feats f = EvalBoard(sim.board());
   const double landingHeight = double(kBoardHeight - opt.landing_y);
   const double eroded = double(r.info.lines_cleared) * 4.0;
-  double s = -4.500158825 * landingHeight + 3.418126810 * eroded -
-             3.217888286 * f.rowTrans - 9.348695305 * f.colTrans -
-             7.899265427 * f.holes - 3.385597225 * f.wells -
-             0.30 * f.maxHeight;
+  const Weights& w = GetWeights();
+  double s = w.landing * landingHeight + w.eroded * eroded +
+             w.rowTrans * f.rowTrans + w.colTrans * f.colTrans +
+             w.holes * f.holes + w.wells * f.wells + w.maxHeight * f.maxHeight;
 
   // One-step lookahead: if the next piece cannot spawn, this placement kills.
   Game next = sim;

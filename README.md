@@ -172,6 +172,11 @@ The default rollout cap is `maxStepsPerGame = 500`. A policy optimised only to
   deaths here. `tetris_ai_pretrain` distills it into the same `Actor` with
   DAgger (states sampled on the student's own trajectories, labels from the
   teacher), writing a normal `actor.pt` / `critic.pt` / `meta.txt` checkpoint.
+  The 7 weights are overridable at runtime for teacher search:
+  `TETRIS_H_WEIGHTS="landing,eroded,rowTrans,colTrans,holes,wells,maxHeight"`
+  (e.g. `scripts/teacher_sweep.sh` screens configs with `--heuristic` and
+  reports score/piece and survival, so a denser-but-alive teacher can be
+  distilled later).
 
 ```bash
 ./build/tetris_ai_pretrain --iters 20 --games 32 --steps 2000 --threads 8 \
