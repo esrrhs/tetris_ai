@@ -29,5 +29,9 @@ for f in logs/eval_u802_g12_5015.log logs/eval_u802_g12_5016.log logs/eval_u802_
   printf '%-34s %-12s %-12s %-10s %s\n' "$name" "${pieces:--}" "$alive" "${score:--}" "$note"
 done
 echo "model record: $RECORD"
+if [ -f logs/seed_hunt_ledger.log ]; then
+  echo "seed hunt (last 3):"
+  tail -n 3 logs/seed_hunt_ledger.log | cut -c1-140
+fi
 launchctl list | grep -E 'tetris' || echo "(no tetris launchd agents)"
 for s in logs/state_*.state; do [ -f "$s" ] && stat -f '  %Sm  %N' -t '%m-%d %H:%M' "$s"; done
