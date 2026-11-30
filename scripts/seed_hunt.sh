@@ -41,11 +41,14 @@ while true; do
     echo "[hunt] $(date '+%F %T') start seed=$s maxp=$MAXP"
     fin=""
     for try in 1 2 3; do
+      off=$(wc -c <"$log" 2>/dev/null | tr -d ' '); off=${off:-0}
       nice -n 15 "$BIN" --ckpt ckpt_bc_ppo --hidden 256 --state-features zero \
         --backend cpu --seed "$s" --guard --guard-height 12 --guard-holes 8 \
         --games 1 --max-pieces "$MAXP" --state-ckpt "$st" \
         --save-every "$SAVE_EVERY" $ARGS_EXTRA >>"$log" 2>&1 </dev/null
-      fin=$(grep -E '^score=' "$log" | tail -1)
+      # Only a final line written by THIS attempt counts; an older score= line
+      # from a previous attempt must never be re-harvested into the ledger.
+      fin=$(tail -c +$((off + 1)) "$log" | grep -E '^score=' | tail -1)
       [ -n "$fin" ] && break
       echo "[hunt] seed=$s attempt $try exited without a final line; resuming in 20s"
       sleep 20

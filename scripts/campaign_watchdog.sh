@@ -20,6 +20,25 @@ for label in seedhunt seedhunt-b seedhunt-c seedhunt-d seedhunt-e seedhunt-f see
   }
 done
 
+# 3) Per-lane stuck detection: a live eval that has not appended to its hunter
+#    log for STALE_MIN minutes is killed. The hunter wrapper sees the exit
+#    without a final line and resumes the seed from its state checkpoint.
+ps -Ao pid=,command= | grep 'tetris_ai_eval_ckpt' | grep -v grep | while read -r pid cmd; do
+  st=$(sed -n 's/.*--state-ckpt \([^ ]*\).*/\1/p' <<<"$cmd")
+  [ -z "$st" ] && continue
+  seed=${st##*state_hunt_g12_}
+  seed=${seed%.state}
+  log="logs/hunt_g12_$seed.log"
+  [ -f "$log" ] || continue
+  m=$(stat -f %m "$log")
+  a=$(( (now - m) / 60 ))
+  if [ "$a" -gt "$STALE_MIN" ]; then
+    echo "[watchdog] $(date '+%F %T') lane seed=$seed stuck ${a} min (log $log); killing pid $pid to resume" \
+      >> logs/campaign_alerts.log
+    kill "$pid" 2>/dev/null
+  fi
+done
+
 newest=0
 for f in logs/hunt_g12_*.log; do
   [ -f "$f" ] || continue
