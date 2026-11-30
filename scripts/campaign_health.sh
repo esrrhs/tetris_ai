@@ -9,8 +9,8 @@ STALE_MIN=${1:-20}
 now=$(date +%s)
 bad=0
 
-for f in logs/hunt_g12_5011.log logs/hunt_g12_5101.log logs/hunt_g12_5121.log \
-         logs/eval_u802_g12_5015.log logs/eval_teacher_5002_200m.log; do
+for f in logs/hunt_g12_5004.log logs/hunt_g12_5101.log logs/hunt_g12_5121.log \
+         logs/hunt_g12_5141.log logs/eval_teacher_5002_200m.log; do
   if [ ! -f "$f" ]; then
     printf '%-34s MISSING\n' "$f"
     bad=1
@@ -30,7 +30,7 @@ for f in logs/hunt_g12_5011.log logs/hunt_g12_5101.log logs/hunt_g12_5121.log \
   fi
 done
 
-for label in eval-5015 eval-5005 seedhunt seedhunt-b seedhunt-c; do
+for label in eval-5005 seedhunt seedhunt-b seedhunt-c seedhunt-d; do
   if launchctl list | grep -q "com.mingming.tetris-$label$"; then
     printf 'agent %-22s loaded\n' "$label"
   else

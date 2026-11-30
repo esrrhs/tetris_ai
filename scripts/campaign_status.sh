@@ -5,7 +5,7 @@
 cd "$(dirname "$0")/.." || exit 1
 RECORD=${RECORD:-426204840}
 printf '%-34s %-12s %-12s %-10s %s\n' CAMPAIGN STATE_PIECES ALIVE SCORE NOTE
-for f in logs/hunt_g12_5011.log logs/hunt_g12_5101.log logs/hunt_g12_5121.log logs/eval_u802_g12_5015.log logs/eval_teacher_5002_200m.log; do
+for f in logs/hunt_g12_5004.log logs/hunt_g12_5101.log logs/hunt_g12_5121.log logs/hunt_g12_5141.log logs/eval_teacher_5002_200m.log; do
   [ -f "$f" ] || continue
   name=$(basename "$f" .log)
   last=$(grep -o '\[progress\].*' "$f" | tail -1)
