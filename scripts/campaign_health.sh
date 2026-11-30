@@ -9,10 +9,7 @@ STALE_MIN=${1:-20}
 now=$(date +%s)
 bad=0
 
-for f in logs/hunt_g12_5004.log logs/hunt_g12_5101.log logs/hunt_g12_5121.log \
-         logs/hunt_g12_5141.log logs/hunt_g12_5161.log logs/hunt_g12_5401.log \
-         logs/hunt_g12_5421.log logs/hunt_g12_5441.log \
-         logs/hunt_g12_5461.log logs/hunt_g12_5481.log; do
+for f in $(ls -t logs/hunt_g12_*.log 2>/dev/null | head -10); do
   if [ ! -f "$f" ]; then
     printf '%-34s MISSING\n' "$f"
     bad=1
