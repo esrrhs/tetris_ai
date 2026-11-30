@@ -40,6 +40,19 @@ torch::Tensor ActorImpl::forward(const torch::Tensor& state,
   return logits;
 }
 
+torch::Tensor ActorImpl::actionLogits(const torch::Tensor& state,
+                                      const torch::Tensor& actionFeat) const {
+  torch::Tensor W_state = l1->weight.slice(1, 0, kStateInput);
+  torch::Tensor W_act = l1->weight.slice(1, kStateInput);
+
+  torch::Tensor stateProj = torch::addmm(l1->bias, state, W_state.t());
+  torch::Tensor actProj = torch::mm(actionFeat, W_act.t());
+  torch::Tensor f1 = torch::relu(stateProj + actProj);
+  torch::Tensor f2 = torch::relu(l2->forward(f1));
+  torch::Tensor f3 = torch::relu(l3->forward(f2));
+  return head->forward(f3).squeeze(-1);
+}
+
 void ActorImpl::save(const std::string& path) const {
   torch::serialize::OutputArchive archive;
   torch::nn::Module::save(archive);

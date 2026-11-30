@@ -38,6 +38,7 @@ class GameSession {
   tetris::Env env_;
   int64_t seed_ = 1;
   std::string mode_ = "heuristic";
+  bool guarding_ = false;  // sticky teacher takeover while the stack is tall
   int steps_ = 0;
   mutable int64_t lastAccessMs_ = 0;
   Json lastDecision_ = Json::null();

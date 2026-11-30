@@ -158,7 +158,7 @@ CLI：`--iters` `--games` `--steps` `--threads` `--hidden` `--epochs` `--mb` `--
 
 | 目录 | 来源 | 表现 |
 |---|---|---|
-| `ckpt_bc_ppo/` | DAgger 行为克隆 + 长局 PPO 微调（**定稿最强模型**） | 兼顾极高存活率与 12万~13万+ 极致高分 |
+| `ckpt_bc_ppo/` | DAgger 行为克隆 + 长局 PPO 微调（update **802**，当前最强模型） | 单局 **4.262 亿分**（597.4 万块 / 2,389,588 行，seed 5005，守卫 12/8，第 5,974,010 块自然死亡）；4.246 亿分（595.1 万块 / 2,380,529 行，seed 5002）；1.092 亿分（152.96 万块，seed 4001）；30k 块 x 5 局均分 230.7 万；早期 u673：131.3 万块 9029 万分、305,038 块 2297 万分（守卫 14/10） |
 
 包含 `actor.pt` / `critic.pt` / `meta.txt` / `actor.bin`；优化器状态 `optim.pt`、smoke 等实验产物由 `.gitignore` 排除。网页服务默认自动探测 `ckpt_bc_ppo`。
 
@@ -217,10 +217,41 @@ cmake --build build -j --target tetris_ai_eval
 ./build/tetris_ai_eval --ckpt /tmp/tetris_ckpt2 --max-pieces 1000 --games 5 --seed 1 --backend cpu
 ./build/tetris_ai_eval --ckpt /tmp/tetris_ckpt2 --max-pieces 10000 --games 3 --seed 1 --backend cpu
 # optional: --stochastic  --hidden 256  --state-features zero
+# 安全守卫（推荐用于长局）：盘面最高列 >=12 或洞 >=8 时交给启发式教师，
+# 待最高列 <=8 且洞 <=4 再交还给策略，避免贪心策略的罕见自杀式落点。
+# 提前到 12/8 触发比默认 14/10 活得久得多：seed 7002 从约 4.8 万块死亡
+# 提升到打满 100 万块（6881 万分，未死）。
+# 交还策略的条件（最高列 <=8 且洞 <=4）可用 --guard-release-height /
+# --guard-release-holes 收紧，例如 6/2 让教师多管一段。
+# --filter-risk / --filter-mask 是不锁存的替代方案：策略主导落子，但若所选
+# 落点不消行且最高列 >=12 或洞 >6（或在洞数临界时新增洞），则屏蔽该落点
+# （--filter-mask 在安全集内重新选择）或改用教师的落点。密度基本不掉
+# （seed 5005 2 万块 73.8 分/块），但逐手过滤挡不住缓慢的洞积累：seed 5005
+# 只活到 131,560 块（962 万分），而 12/8 锁存守卫可活约 600 万块。长跑请用守卫。
+./build/tetris_ai_eval --ckpt ckpt_best_u673 --hidden 256 --state-features zero \
+  --guard --guard-height 12 --guard-holes 8 --max-pieces 100000 --games 1 --seed 7002
+# 纯教师模式（不加 --ckpt，用 --heuristic）：不跑网络，只用启发式落子。
+# seed 5002 实测 5000 万块零死亡（10.61 亿分，约 21.2 分/块，~1040 块/秒）；
+# 存活时间只受 --max-pieces 限制，是单位时间积累分数最快的引擎。
+./build/tetris_ai_eval --heuristic --max-pieces 1000000 --games 1 --seed 5002
 ```
 
 每局一行（分数在前）：`score=... lines=... pieces_placed=... seed=... survived=... death_piece=...`  
 末尾 `summary mean_score=... mean_lines=... mean_pieces=...`。
+
+#### 断点续跑（多天长跑防崩溃）
+
+`--state-ckpt FILE` 每 `--save-every` 块（默认 100 万）把完整对局状态（棋盘、7-bag RNG
+位置、活动方块、计分、guard 锁存）写入 FILE；下次启动若 FILE 存在则 **精确续跑**（已验证
+逐位一致：3 万块存档续到 6 万块，与直接跑 6 万块分数完全相同）。每个状态文件只对应一局
+（`--games` 会被强制为 1）。
+
+`scripts/eval_resume.sh` 是守护循环：进程在没有输出最终 `score=` 行时异常退出会从最近存档
+自动重启；正常死亡或到达上限则结束。到达上限后把 `MAXP` 调大再启动即可从存档继续，分数可
+无限累积。只有出现在本次 `[wrapper] invocation start` 标记之后的 `score=` 才算结果，因此
+向旧日志追加是安全的；最终成绩同时带时间戳写入 `logs/best_history.log`。分数为 64 位整数，
+1 亿块以上的长跑不会溢出。`bash scripts/campaign_status.sh` 一屏查看各 campaign 进度、
+存档时间、launchd 进程与纪录对比。
 
 CMake（需 LibTorch）：额外目标 `tetris_ai_eval`。
 

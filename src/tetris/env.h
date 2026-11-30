@@ -83,7 +83,7 @@ struct EnvStepResult {
   int lines_cleared = 0;
   int score_gain = 0;
   int combo = 0;
-  int score = 0;
+  int64_t score = 0;
   int pieces_placed = 0;
 };
 

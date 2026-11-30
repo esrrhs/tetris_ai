@@ -25,7 +25,7 @@ Allowed ops: `Left` / `Right` / `RotateCW` / `RotateCCW` / (optional) `HardDrop`
 
 - Standard **10×20** visible board, **no** hidden rows (Y=0 is the top, increasing downward).
 - Seven pieces I,L,J,T,O,S,Z; fixed 4-state shape tables + **basic wall kicks** (try offsets `(0,0), (±1,0), (0,-1), (±2,0)`), not full SRS.
-- Low-level `Game::Step` `Reward` = lines cleared this step (raw API). Accumulated **`Score`** matches classic scoring:
+- Low-level `Game::Step` `Reward` = lines cleared this step (raw API). Accumulated **`Score`** (64-bit, so multi-billion long runs cannot overflow) matches classic scoring:
   - Base line score `LineScore`: 1/2/3/4 lines → **40 / 100 / 300 / 1200**
   - **Combo bonus** `ComboBonus`: consecutive locks that clear lines keep a streak. First clear has combo index=0 (no bonus); later consecutive clears use index=1,2,… with bonus **40 × index** (+40, +80, …). A lock with no clears resets the combo.
   - Score gain on this lock = `LineScore(cleared) + ComboBonus(prev_combo)`.
@@ -188,6 +188,13 @@ The default rollout cap is `maxStepsPerGame = 500`. A policy optimised only to
 `--student-prob-start` / `--student-prob-end` `--eval-pieces` `--eval-games`
 `--out` `--resume`.
 
+Distilling the PPO champion (`--resume ckpt_best_auto`, 12 iters × 6 games ×
+2000 steps, lr 1e-4) raised teacher agreement from 59% to 91%. The result
+survived 500k pieces with the 12/8 guard on seed 7002, where the champion
+alone dies at 415k — but its score rate matches the teacher's (~22
+score/piece) rather than the champion's (~71), so distillation buys longevity
+at roughly 3x lower score density. Judge distilled models by final score.
+
 ### Bundled weights
 
 The final ready-to-load checkpoint is committed to the repo, trained with
@@ -195,7 +202,7 @@ The final ready-to-load checkpoint is committed to the repo, trained with
 
 | Directory | Origin | Result |
 |---|---|---|
-| `ckpt_bc_ppo/` | DAgger imitation + long-horizon PPO fine-tune (**final**) | 120k~130k+ high score with long survival |
+| `ckpt_bc_ppo/` | DAgger imitation + long-horizon PPO fine-tune (update **802**, champion) | **426,204,840** in one game (5,974,009 pieces / 2,389,588 lines, seed 5005, guard 12/8, natural death at piece 5,974,010); 424,632,420 (5,951,360 pieces / 2,380,529 lines, seed 5002); 109,244,700 at 1,529,602 pieces (seed 4001); 2,306,660 mean over 30k x 5; earlier u673: 90,288,000 at 1,312,845 pieces, 22,973,480 at 305,038 (guard 14/10) |
 
 Contains `actor.pt` / `critic.pt` / `meta.txt` / `actor.bin`. Optimizer state, smoke
 runs and scratch checkpoints stay ignored by `.gitignore`. The web server auto-detects `ckpt_bc_ppo` on startup.
@@ -216,10 +223,61 @@ cmake --build build -j --target tetris_ai_eval
 ./build/tetris_ai_eval --ckpt /tmp/tetris_ckpt2 --max-pieces 1000 --games 5 --seed 1 --backend cpu
 ./build/tetris_ai_eval --ckpt /tmp/tetris_ckpt2 --max-pieces 10000 --games 3 --seed 1 --backend cpu
 # optional: --stochastic  --hidden 128
+# optional safety guard (recommended for long games): hand moves to the classical
+# teacher while tallest column >=12 or holes >=8, release at <=8 / <=4.
+# Triggering earlier (12/8) survives far longer than the 14/10 default: on seed
+# 7002 it turned a ~48k death into 1,000,000+ pieces (68,807,820, cap hit).
+# The teacher hands control back only when tallest <=8 and holes <=4; tighten
+# that with --guard-release-height / --guard-release-holes (e.g. 6/2 keeps the
+# teacher in charge longer).
+# Takeover at 10/6 beats 12/8 on the weakest seed: seed 7002 capped alive at
+# 500,000 pieces (30,515,080, ~61 points/piece) where 12/8 died at 415,098.
+# --filter-risk / --filter-mask are a non-latching alternative: the actor keeps
+# playing, but any pick that leaves tallest >= 12 or holes > 6 without a clear
+# (or adds a hole at the cap) is either masked out (--filter-mask: choose the
+# best safe option) or replaced by the teacher's placement. Density stays near
+# the actor's (seed 5005: 73.8/pc at 20k), but per-decision filtering cannot
+# stop slow hole accumulation: seed 5005 died at 131,560 pieces (9.6M) where
+# the sticky 12/8 guard survived ~6M pieces. Use the latch guard for long runs.
+./build/tetris_ai_eval --ckpt ckpt_best_u673 --hidden 256 --state-features zero \
+  --guard --guard-height 12 --guard-holes 8 --max-pieces 100000 --games 1 --seed 7002
+# teacher-only mode (--heuristic, no --ckpt): no network, classical placement only.
+# seed 5002 survived 50,000,000 pieces with zero deaths (1,060,887,140 points,
+# ~21.2 points/piece, ~1,040 pieces/s); longevity is bounded only by
+# --max-pieces, which makes it the fastest score accumulator (the 50M run's
+# 1.06B points still stands as the teacher benchmark).
+./build/tetris_ai_eval --heuristic --max-pieces 1000000 --games 1 --seed 5002
 ```
 
 One line per game (score first): `score=... lines=... pieces_placed=... seed=... survived=... death_piece=...`  
 Ends with `summary mean_score=... mean_lines=... mean_pieces=...`.
+
+#### Resumable multi-day runs (crash-safe)
+
+`--state-ckpt FILE` checkpoints the exact game state (board, 7-bag RNG
+position, active piece, counters, guard latch) every `--save-every` pieces
+(default 1,000,000) and **resumes from FILE if it exists** — verified
+bit-identical (a 30k checkpoint resumed to 60k matches a straight 60k run
+exactly). One game per state file (`--games` is forced to 1).
+
+`scripts/eval_resume.sh` wraps this in a watchdog loop: if the process dies
+without a final `score=` line it restarts from the last checkpoint; a finished
+game (death or cap) ends the loop. Bump `MAXP` and relaunch to continue a
+capped game from where it stopped — the state file is kept. Only a `score=`
+line printed after this invocation's `[wrapper] invocation start` marker counts
+as the result, so appending to an old log is safe; finals are also timestamped
+into `logs/best_history.log` (override with `LABEL` / `HISTORY`).
+`bash scripts/campaign_status.sh` prints one screen for the running campaigns
+(last progress, state mtimes, launchd agents, record comparison).
+
+```bash
+BIN=./build/tetris_ai_eval OUT=logs/eval_x.log STATE=logs/x.state MAXP=100000000 \
+ARGS="--ckpt ckpt_dagger1_iter4 --hidden 256 --state-features zero --backend cpu \
+      --seed 7002 --guard --guard-height 12 --guard-holes 8 --games 1" \
+bash scripts/eval_resume.sh
+```
+
+Scores are 64-bit, so multi-billion (100M+ piece) runs cannot overflow.
 
 CMake (needs LibTorch): extra target `tetris_ai_eval`.
 

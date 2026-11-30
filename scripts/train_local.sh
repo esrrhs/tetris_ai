@@ -21,6 +21,7 @@ EVAL_BIN="$ROOT/build/tetris_ai_eval"
 CKPT="${CKPT_DIR:-$ROOT/ckpt_bc_ppo_local}"
 SEED_CKPT="${SEED_CKPT:-$ROOT/ckpt_bc_ppo}"   # 首次启动时的种子权重
 LAST_GOOD="${CKPT}_last_good"
+BEST_DIR="${BEST_DIR:-$ROOT/ckpt_best_auto}"  # 长视界评估最优权重（自动维护）
 LOGDIR="${LOGDIR:-$ROOT/logs}"
 
 TRAIN_LOG="$LOGDIR/train.log"
@@ -28,6 +29,8 @@ EVAL_LOG="$LOGDIR/eval.log"
 CSV="$LOGDIR/eval_history.csv"
 STATUS="$LOGDIR/status.txt"
 PIDFILE="$LOGDIR/train.pid"
+BEST_SCORE_FILE="$LOGDIR/best_score.txt"
+BEST_HISTORY="$LOGDIR/best_history.log"
 
 # 训练参数（与 ckpt_bc_ppo 的元信息一致：hidden 256 / state-features zero）
 CHUNK="${CHUNK:-10}"           # 每个进程跑几个 update
@@ -49,6 +52,8 @@ SF="${SF:-zero}"
 EVAL_GAMES="${EVAL_GAMES:-10}"
 EVAL_PIECES="${EVAL_PIECES:-10000}"
 EVAL_SEED="${EVAL_SEED:-4001}"
+GUARD_HEIGHT="${GUARD_HEIGHT:-14}"    # eval guard: tallest column trigger
+GUARD_HOLES="${GUARD_HOLES:-10}"      # eval guard: hole-count trigger
 MILESTONE="${MILESTONE:-25}"          # 每跨过 N 个 update 做一次长评估
 MILESTONE_GAMES="${MILESTONE_GAMES:-5}"
 MILESTONE_PIECES="${MILESTONE_PIECES:-30000}"
@@ -91,12 +96,33 @@ csv_header() {
   [ -s "$CSV" ] || echo "time,update,kind,games,max_pieces,mean_score,mean_lines,mean_pieces,deaths,hit_cap" >"$CSV"
 }
 
+update_best() {  # $1=update $2=mean_score $3=mean_pieces $4=deaths
+  local u=$1 score=$2 pieces=$3 deaths=$4 prev
+  prev=$(cat "$BEST_SCORE_FILE" 2>/dev/null || echo 0)
+  if awk -v a="$score" -v b="$prev" 'BEGIN{exit !(a > b)}'; then
+    mkdir -p "$BEST_DIR"
+    for f in actor.pt critic.pt optim.pt meta.txt; do
+      [ -f "$CKPT/$f" ] && cp -f "$CKPT/$f" "$BEST_DIR/$f"
+    done
+    printf '%s\n' "$score" >"$BEST_SCORE_FILE"
+    {
+      echo "update $u (actor/critic/optim/meta archived)"
+      echo "30k eval: mean_score=$score mean_pieces=$pieces deaths=$deaths"
+      echo "saved $(date '+%Y-%m-%d %H:%M:%S')"
+    } >"$BEST_DIR/README.txt"
+    printf '%s update=%s mean_score=%s mean_pieces=%s deaths=%s\n' \
+      "$(date '+%Y-%m-%d %H:%M:%S')" "$u" "$score" "$pieces" "$deaths" >>"$BEST_HISTORY"
+    log "NEW BEST: update=$u mean_score=$score mean_pieces=$pieces deaths=$deaths -> $BEST_DIR"
+  fi
+}
+
 run_eval() {  # $1=kind $2=games $3=max_pieces
-  local kind=$1 g=$2 p=$3 out row u
+  local kind=$1 g=$2 p=$3 out row u score pieces deaths
   u=$(meta_update)
   log "eval($kind) start: update=$u games=$g max_pieces=$p"
   out=$("$EVAL_BIN" --ckpt "$CKPT" --hidden "$HIDDEN" --state-features "$SF" \
-        --backend cpu --max-pieces "$p" --games "$g" --seed "$EVAL_SEED" 2>&1)
+        --backend cpu --max-pieces "$p" --games "$g" --seed "$EVAL_SEED" \
+        --guard --guard-height "$GUARD_HEIGHT" --guard-holes "$GUARD_HOLES" 2>&1)
   printf '%s\n---\n' "$out" >>"$EVAL_LOG"
   row=$(printf '%s\n' "$out" | awk '/^summary/{
         for (i = 2; i <= NF; i++) { split($i, kv, "="); m[kv[1]] = kv[2] }
@@ -108,6 +134,10 @@ run_eval() {  # $1=kind $2=games $3=max_pieces
   fi
   printf '%s,%s,%s,%s,%s,%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$u" "$kind" "$g" "$p" "$row" >>"$CSV"
   log "eval($kind) done: $row  (score,lines,pieces,deaths,hit_cap)"
+  if [ "$kind" = "milestone" ]; then
+    IFS=',' read -r score _ pieces deaths _ <<<"$row"
+    update_best "$u" "$score" "$pieces" "$deaths"
+  fi
 }
 
 write_status() {  # $1=update $2=chunk_seconds $3=updates_done $4=状态说明
@@ -121,6 +151,7 @@ write_status() {  # $1=update $2=chunk_seconds $3=updates_done $4=状态说明
     [ "${3:-0}" -gt 0 ] && echo "last_chunk      : $3 updates in $2s (${per}s/update)"
     echo "training        : games=$GAMES max_steps=$MAX_STEPS epochs=$EPOCHS mb=$MB lr=$LR threads=$THREADS"
     echo "last_eval       : $(tail -1 "$CSV")"
+    echo "best_30k        : update/best_score=$(cat "$BEST_SCORE_FILE" 2>/dev/null || echo none) (dir $BEST_DIR)"
     echo "csv             : $CSV"
   } >"$STATUS"
 }
@@ -166,7 +197,7 @@ while :; do
   write_status "$U" 0 0 "running chunk $U->$TARGET (pid $$)"
   t0=$(date +%s)
 
-  OMP_NUM_THREADS="$OMP_THREADS" "$BIN" \
+  OMP_NUM_THREADS="$OMP_THREADS" MKL_NUM_THREADS="$OMP_THREADS" "$BIN" \
     --resume "$CKPT" --out "$CKPT" \
     --hidden "$HIDDEN" --state-features "$SF" --backend cpu \
     --threads "$THREADS" --games "$GAMES" --max-steps "$MAX_STEPS" \

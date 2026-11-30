@@ -132,6 +132,7 @@ gtest_discover_tests(test_heuristic)
 if(TETRIS_AI_TORCH_FOUND)
   add_executable(test_rl tests/test_rl.cpp)
   target_link_libraries(test_rl PRIVATE tetris_ai_rl GTest::gtest_main)
-  gtest_discover_tests(test_rl)
+  # Torch init can exceed the 5s default discovery timeout on a loaded machine.
+  gtest_discover_tests(test_rl DISCOVERY_TIMEOUT 120)
 endif()
 endif()  # TETRIS_AI_BUILD_TESTS

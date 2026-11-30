@@ -56,4 +56,26 @@ std::vector<PieceType> Bag7::PeekNext(int n) const {
   return out;
 }
 
+void Bag7::SaveState(std::ostream& os) const {
+  rng_.SaveState(os);
+  os << queue_.size() << ' ' << curBag_;
+  for (PieceType t : queue_) os << ' ' << static_cast<int>(t);
+  os << '\n';
+}
+
+bool Bag7::LoadState(std::istream& is) {
+  if (!rng_.LoadState(is)) return false;
+  size_t n = 0;
+  if (!(is >> n >> curBag_)) return false;
+  if (n > 64) return false;
+  queue_.clear();
+  for (size_t i = 0; i < n; ++i) {
+    int v = 0;
+    if (!(is >> v)) return false;
+    if (v < 0 || v >= static_cast<int>(PieceType::Count)) return false;
+    queue_.push_back(static_cast<PieceType>(v));
+  }
+  return true;
+}
+
 }  // namespace tetris

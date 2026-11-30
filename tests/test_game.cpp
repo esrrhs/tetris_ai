@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <map>
+#include <sstream>
 #include <vector>
 
 #include "tetris/bag.h"
@@ -316,6 +317,41 @@ TEST(Game, ComboScoreAndReset) {
   EXPECT_EQ(r4.info.score_gain, 40);
   EXPECT_EQ(r4.info.combo, 1);
   EXPECT_EQ(g.Score(), 160);
+}
+
+TEST(Game, SaveLoadStateResumesIdentically) {
+  auto play = [](Game& g, int steps) {
+    for (int i = 0; i < steps && !g.Done(); ++i) g.Step(Op::HardDrop);
+  };
+  Game a(12345);
+  play(a, 120);
+
+  std::stringstream ss;
+  a.SaveState(ss);
+
+  Game b(999);  // different seed; must be fully replaced by the load
+  ASSERT_TRUE(b.LoadState(ss));
+  EXPECT_EQ(b.Score(), a.Score());
+  EXPECT_EQ(b.Lines(), a.Lines());
+  EXPECT_EQ(b.Score(), a.Score());
+  EXPECT_EQ(b.PiecesPlaced(), a.PiecesPlaced());
+  EXPECT_EQ(b.Combo(), a.Combo());
+  EXPECT_EQ(b.Done(), a.Done());
+  EXPECT_EQ(b.HasActivePiece(), a.HasActivePiece());
+
+  play(a, 300);
+  play(b, 300);
+  EXPECT_EQ(b.Score(), a.Score());
+  EXPECT_EQ(b.PiecesPlaced(), a.PiecesPlaced());
+  EXPECT_EQ(b.Done(), a.Done());
+  // Same future draw sequence after resume.
+  EXPECT_EQ(b.NextPieces(kNextPreview), a.NextPieces(kNextPreview));
+}
+
+TEST(Game, LoadStateRejectsBadHeader) {
+  Game g(1);
+  std::stringstream ss("not_a_state 1\n");
+  EXPECT_FALSE(g.LoadState(ss));
 }
 
 TEST(Game, DoubleClearScoresMoreThanSingle) {

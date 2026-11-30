@@ -10,6 +10,8 @@
 #include <array>
 #include <cstdint>
 #include <deque>
+#include <istream>
+#include <ostream>
 #include <vector>
 
 #include "tetris/go_rand.h"
@@ -33,6 +35,10 @@ class Bag7 {
   // at one full bag (7) after every draw, so PeekNext(0..7) is always full.
   // Public preview info (UI next-panel + state features).
   std::vector<PieceType> PeekNext(int n) const;
+
+  // Checkpoint/resume of the exact draw state (queue + RNG position).
+  void SaveState(std::ostream& os) const;
+  bool LoadState(std::istream& is);
 
  private:
   void EnsureQueue();

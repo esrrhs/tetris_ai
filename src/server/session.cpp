@@ -18,6 +18,14 @@ namespace {
 // within that bound; with a 10-wide board there are at most ~34 placements.
 constexpr int kMaxOptions = 64;
 
+// Safety guard: the greedy policy has rare catastrophic traps. When the stack
+// is dangerous, hand the move to the classical teacher, which never tops out.
+// 12/8 beats the old 14/10 trigger dramatically in long offline evals.
+constexpr int kGuardHeight = 12;
+constexpr float kGuardHoles = 8.f;
+constexpr int kGuardReleaseHeight = 8;
+constexpr float kGuardReleaseHoles = 4.f;
+
 Json cellsJson(const tetris::ActivePiece& p) {
   Json arr = Json::array();
   for (const auto& c : tetris::Cells(p.type, p.rot, p.x, p.y)) {
@@ -192,6 +200,7 @@ void GameSession::reset(int64_t seed, const std::string& mode,
                         const ModelPolicy& model) {
   seed_ = seed;
   mode_ = (mode == "model" && model.available()) ? "model" : "heuristic";
+  guarding_ = false;
   steps_ = 0;
   lastDecision_ = Json::null();
   lastAnimation_ = Json::null();
@@ -293,7 +302,22 @@ Json GameSession::step(const std::string& sessionId, const ModelPolicy& model,
   Decision d;
   int chosen = -1;
   if (mode_ == "model") {
-    chosen = model.choose(env_, options, greedy, d);
+    tetris::BoardMetrics m = tetris::ComputeBoardMetrics(env_.game().board());
+    float tallest = 0.f;
+    for (float h : m.heights) tallest = std::max(tallest, h);
+    if (tallest >= static_cast<float>(kGuardHeight) || m.holes >= kGuardHoles) {
+      guarding_ = true;
+    } else if (guarding_ && tallest <= static_cast<float>(kGuardReleaseHeight) &&
+               m.holes <= kGuardReleaseHoles) {
+      guarding_ = false;
+    }
+    if (guarding_) {
+      d = teacherDecision(env_, options);
+      d.source = "heuristic-guard";
+      chosen = d.optionId;
+    } else {
+      chosen = model.choose(env_, options, greedy, d);
+    }
   }
   if (chosen < 0) {
     d = teacherDecision(env_, options);

@@ -3,6 +3,8 @@
 #pragma once
 
 #include <cstdint>
+#include <istream>
+#include <ostream>
 
 #include "tetris/rng_cooked.h"
 
@@ -89,6 +91,21 @@ class Source {
       int j = static_cast<int>(Int31nFast(static_cast<int32_t>(i + 1)));
       swap(i, j);
     }
+  }
+
+  // Full generator state (for eval checkpoint/resume of long games).
+  void SaveState(std::ostream& os) const {
+    os << tap_ << ' ' << feed_;
+    for (int i = 0; i < kRngLen; ++i) os << ' ' << vec_[i];
+    os << '\n';
+  }
+
+  bool LoadState(std::istream& is) {
+    if (!(is >> tap_ >> feed_)) return false;
+    if (tap_ < 0 || tap_ >= kRngLen || feed_ < 0 || feed_ >= kRngLen) return false;
+    for (int i = 0; i < kRngLen; ++i)
+      if (!(is >> vec_[i])) return false;
+    return true;
   }
 
  private:

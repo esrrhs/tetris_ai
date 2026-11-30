@@ -34,6 +34,11 @@ class ActorImpl : public torch::nn::Module {
                         const torch::Tensor& actionSample,
                         const torch::Tensor& actionId) const;
 
+  // Inference fast path: one state vs all L options, no scatter/masking.
+  // state: [1, kStateInput], actionFeat: [L, kActionInput] -> logits [L].
+  torch::Tensor actionLogits(const torch::Tensor& state,
+                             const torch::Tensor& actionFeat) const;
+
   void save(const std::string& path) const;
   void load(const std::string& path);
 

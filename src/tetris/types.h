@@ -86,7 +86,7 @@ struct Observation {
 // Step metadata for logging / RL wrappers.
 struct Info {
   int lines_cleared = 0;
-  int score = 0;       // cumulative
+  int64_t score = 0;   // cumulative (64-bit: multi-billion scores in long runs)
   int score_gain = 0;  // LineScore + ComboBonus applied this lock (0 if none)
   int combo = 0;       // consecutive clear-locks after this step (0 if no clear)
   PieceType piece_id = PieceType::I;

@@ -168,4 +168,57 @@ int Game::LockPiece() {
   return cleared;
 }
 
+void Game::SaveState(std::ostream& os) const {
+  os << "tetris_game_state 1\n";
+  os << score_ << ' ' << lines_ << ' ' << pieces_ << ' ' << combo_ << ' '
+     << (done_ ? 1 : 0) << ' ' << seed_ << '\n';
+  os << (piece_ ? 1 : 0);
+  if (piece_) {
+    os << ' ' << static_cast<int>(piece_->type) << ' ' << piece_->rot << ' '
+       << piece_->x << ' ' << piece_->y;
+  }
+  os << '\n';
+  for (int y = 0; y < kBoardHeight; ++y) {
+    for (int x = 0; x < kBoardWidth; ++x) {
+      os << static_cast<int>(board_.cells[static_cast<size_t>(y)]
+                                         [static_cast<size_t>(x)])
+         << ' ';
+    }
+  }
+  os << '\n';
+  bag_.SaveState(os);
+}
+
+bool Game::LoadState(std::istream& is) {
+  std::string tag;
+  int ver = 0;
+  if (!(is >> tag >> ver) || tag != "tetris_game_state" || ver != 1) {
+    return false;
+  }
+  int done = 0;
+  if (!(is >> score_ >> lines_ >> pieces_ >> combo_ >> done >> seed_)) {
+    return false;
+  }
+  done_ = done != 0;
+  int hasPiece = 0;
+  if (!(is >> hasPiece)) return false;
+  if (hasPiece) {
+    int type = 0, rot = 0, x = 0, y = 0;
+    if (!(is >> type >> rot >> x >> y)) return false;
+    if (type < 0 || type >= static_cast<int>(PieceType::Count)) return false;
+    piece_ = ActivePiece{static_cast<PieceType>(type), rot, x, y};
+  } else {
+    piece_.reset();
+  }
+  for (int y = 0; y < kBoardHeight; ++y) {
+    for (int x = 0; x < kBoardWidth; ++x) {
+      int v = 0;
+      if (!(is >> v)) return false;
+      board_.cells[static_cast<size_t>(y)][static_cast<size_t>(x)] =
+          static_cast<Cell>(v);
+    }
+  }
+  return bag_.LoadState(is);
+}
+
 }  // namespace tetris

@@ -22,6 +22,9 @@
 
 #include "tetris/bag.h"
 #include "tetris/board.h"
+#include <istream>
+#include <ostream>
+
 #include "tetris/types.h"
 
 namespace tetris {
@@ -31,7 +34,7 @@ class Game {
   explicit Game(int64_t seed);
 
   int64_t Seed() const { return seed_; }
-  int Score() const { return score_; }
+  int64_t Score() const { return score_; }
   int Lines() const { return lines_; }
   int PiecesPlaced() const { return pieces_; }
   // Consecutive clear-locks including the latest clear (0 if last lock cleared 0).
@@ -81,6 +84,11 @@ class Game {
   std::string Render(bool paint_active = true) const;
   std::string String() const { return Render(true); }
 
+  // Text checkpoint of the full game state (board, bag RNG position, active
+  // piece, counters) so multi-day eval runs can resume bit-identically.
+  void SaveState(std::ostream& os) const;
+  bool LoadState(std::istream& is);
+
  private:
   bool TryMove(int dx, int dy);
   bool TryRotate(int dir);
@@ -89,7 +97,7 @@ class Game {
   Board board_;
   Bag7 bag_;
   std::optional<ActivePiece> piece_;
-  int score_ = 0;
+  int64_t score_ = 0;
   int lines_ = 0;
   int pieces_ = 0;
   int combo_ = 0;  // consecutive clear-locks; 0 when streak broken

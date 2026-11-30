@@ -18,7 +18,7 @@ void playGame(torch_nn::Actor* actor, torch_nn::Critic* critic,
               const RolloutConfig& cfg, uint64_t seed, int gameIdBase, int gi,
               bool collectTransitions, std::vector<Transition>& out,
               int& epLines, int& epScore, int& epPieces, int& epLen) {
-  torch::NoGradGuard no_grad;
+  torch::InferenceMode no_grad;
   std::mt19937_64 rng(seed ^ (static_cast<uint64_t>(gi) * 0x9e3779b97f4a7c15ULL));
 
   tetris::Env env(cfg.reward);
@@ -58,12 +58,8 @@ void playGame(torch_nn::Actor* actor, torch_nn::Critic* critic,
       std::memcpy(af + a * tetris::kActionFeatSize, options[a].feature.data(),
                   tetris::kActionFeatSize * sizeof(float));
     }
-    auto sample = torch::zeros({n}, torch::kLong);
-    auto actId = torch::arange(0, n, torch::kLong);
-
-    torch::Tensor logits = (*actor)->forward(stateT, actFeat, sample, actId);
+    torch::Tensor row = (*actor)->actionLogits(stateT, actFeat);
     std::vector<float> logitBuf(n), probBuf(n);
-    auto row = logits[0];
     for (int a = 0; a < n; ++a) {
       logitBuf[a] = row[a].item<float>();
     }
