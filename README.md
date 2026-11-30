@@ -277,8 +277,10 @@ into `logs/best_history.log` (override with `LABEL` / `HISTORY`).
 
 #### Record hunt (seed hunter)
 
-The model record 426,204,840 was set by `ckpt_bc_ppo` (update 802, byte-identical
-to `ckpt_best_auto`) + the 12/8 latch guard on seed 5005: 5,974,009 pieces until
+The model record 426,204,840 was set by `ckpt_best_auto`, which is behaviorally
+identical to `ckpt_bc_ppo` (update 802): both produce the exact same trajectory on
+a fixed seed (verified 2026-12-01, seed 5016 / 2,000 pieces -> score 133,740,
+797 lines) + the 12/8 latch guard on seed 5005: 5,974,009 pieces until
 natural death, a steady 70-72 points/piece. With that config survival is decided
 almost entirely by the seed (5001-5016 swept: 32K to 5.97M pieces at unchanged
 density), so raising the record is a **seed search**:
