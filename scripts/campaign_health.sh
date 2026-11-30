@@ -11,7 +11,8 @@ bad=0
 
 for f in logs/hunt_g12_5004.log logs/hunt_g12_5101.log logs/hunt_g12_5121.log \
          logs/hunt_g12_5141.log logs/hunt_g12_5161.log logs/hunt_g12_5401.log \
-         logs/hunt_g12_5421.log logs/hunt_g12_5441.log; do
+         logs/hunt_g12_5421.log logs/hunt_g12_5441.log \
+         logs/hunt_g12_5461.log logs/hunt_g12_5481.log; do
   if [ ! -f "$f" ]; then
     printf '%-34s MISSING\n' "$f"
     bad=1
@@ -31,7 +32,7 @@ for f in logs/hunt_g12_5004.log logs/hunt_g12_5101.log logs/hunt_g12_5121.log \
   fi
 done
 
-for label in seedhunt seedhunt-b seedhunt-c seedhunt-d seedhunt-e seedhunt-f seedhunt-g seedhunt-h; do
+for label in seedhunt seedhunt-b seedhunt-c seedhunt-d seedhunt-e seedhunt-f seedhunt-g seedhunt-h seedhunt-i seedhunt-j; do
   if launchctl list | grep -q "com.mingming.tetris-$label$"; then
     printf 'agent %-22s loaded\n' "$label"
   else
