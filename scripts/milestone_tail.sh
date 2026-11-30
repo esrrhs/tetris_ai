@@ -5,7 +5,7 @@
 #   nohup bash scripts/milestone_tail.sh >>logs/milestone_tail.log 2>&1 &
 cd "$(dirname "$0")/.." || exit 1
 HISTORY=${HISTORY:-logs/best_history.log}
-LOGS=(${LOGS:-logs/eval_dagger1i4_g12_7002_100m.log logs/eval_teacher_wells0_5002_200m.log})
+LOGS=(${LOGS:-logs/eval_u802_g12_5015.log logs/eval_u802_g12_5016.log logs/eval_u802_g11_7_5005.log logs/eval_teacher_5002_200m.log})
 
 tail -F -n 0 "${LOGS[@]}" 2>/dev/null |
 awk '
