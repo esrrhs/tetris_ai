@@ -260,18 +260,27 @@ cmake --build build -j --target tetris_ai_eval
 下存活块数几乎完全由 seed 决定（已扫 5001-5016：3.2 万到 597 万块不等，密度基本不变），
 所以刷新纪录的关键是**种子搜索**：
 
-* `scripts/seed_hunt.sh`：按 `logs/seed_hunt_seeds.txt` 顺序跑未尝试的 seed，每 seed 独立
-  存档 `logs/state_hunt_g12_N.state`，结果追加到 `logs/seed_hunt_ledger.log`——它就是
-  崩溃安全的游标，重启后自动跳过已完成的 seed。列表耗尽时原地待机并定期重读列表，追加新
-  seed 无需重启。launchd 代理：`com.mingming.tetris-seedhunt`（贪心）。
-* 同一脚本加 `ARGS_EXTRA=--stochastic` 即随机采样通道（seed 9001-9020，代理
-  `com.mingming.tetris-huntstoch`），探索与贪心完全不同的轨迹（密度约 67 分/块）。
-* `bash scripts/campaign_health.sh`：某 campaign 日志 20 分钟无输出（疑似被系统饿死）或
-  launchd 代理掉线时报警；每轮迭代和重启后先跑这个。
+* `scripts/seed_hunt.sh`：按列表文件顺序跑未尝试的 seed，每 seed 独立存档
+  `logs/state_hunt_g12_N.state`，结果追加到 `logs/seed_hunt_ledger.log`——它就是
+  崩溃安全的游标，重启后自动跳过已完成的 seed；贪心轨迹可按位复现，重跑已知 seed
+  纯属浪费。多个实例并行跑互不重叠的列表（`logs/seed_hunt_seeds.txt` 及
+  `logs/seed_hunt_{b,c,d,e}_seeds.txt`，seed 5004/5017-5260），共用同一份游标。
+  列表耗尽时原地待机并定期重读，追加新 seed 无需重启。
+* 守卫参数调优已收敛：更早释放（release 10/6）在 seed 5005 上只活 189,402 块，
+  而 12/8 的同 seed 纪录局活到 5,974,009 块；更早接管（10/6）与更紧释放（6/2）
+  同样更差。12/8 锁存就是纪录配置。
+* `scripts/promote_record.sh`：扫描游标与 hunter 日志，任何超过当前纪录的成绩都会
+  自动升级——写 `logs/CHAMPION.md`、改 `scripts/campaign_status.sh` 里的 `RECORD`、
+  并把证据追加到 `logs/best_history.log`。每小时运行的 launchd 任务
+  `com.mingming.tetris-promote` 保证无人值守时也能抓住纪录。
+* `bash scripts/campaign_health.sh`：某 campaign 日志 20 分钟无输出（疑似被系统饿死）
+  或 launchd 代理掉线时报警；每轮迭代和重启后先跑这个。
 * `ckpt_bc_ppo_local` 是自对弈 PPO 的持续更新结果（update 1205 实测 seed 5011 只活
   68,135 块），目前不如 u802，仅作探索通道。
-* 教师（`--heuristic`，默认权重）是绝对分数的引擎：约 21.4 分/块、seed 5002 零死亡；
-  现以 5 亿块上限重跑（满额约 106 亿分）。
+* 教师（`--heuristic`，默认权重）是绝对分数的引擎：约 21.4 分/块、seed 5002 零死亡。
+  5 亿块上限局（满额约 106 亿分）目前在 431 万块处暂停，把 CPU 让给第 5 条 hunter
+  通道（存档 `logs/state_teacher_5002.state`；恢复时把 plist 从
+  `~/Library/LaunchAgents/tetris-disabled/` 移回即可）。
 
 CMake（需 LibTorch）：额外目标 `tetris_ai_eval`。
 

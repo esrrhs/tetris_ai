@@ -283,15 +283,23 @@ natural death, a steady 70-72 points/piece. With that config survival is decided
 almost entirely by the seed (5001-5016 swept: 32K to 5.97M pieces at unchanged
 density), so raising the record is a **seed search**:
 
-* `scripts/seed_hunt.sh` walks untried seeds from `logs/seed_hunt_seeds.txt`, one
-  checkpoint per seed (`logs/state_hunt_g12_N.state`), appending outcomes to
+* `scripts/seed_hunt.sh` walks untried seeds from a list file, one checkpoint per
+  seed (`logs/state_hunt_g12_N.state`), appending outcomes to
   `logs/seed_hunt_ledger.log` — the ledger is a crash-safe cursor, so a restart
-  skips completed seeds. When the list is exhausted it idles and re-reads the
-  file every 10 minutes, so new seeds need no restart. Agent:
-  `com.mingming.tetris-seedhunt` (greedy).
-* Add `ARGS_EXTRA=--stochastic` to run the same hunter as a sampling lane
-  (seeds 9001-9020, agent `com.mingming.tetris-huntstoch`) that explores
-  entirely different trajectories at ~67 points/piece.
+  skips completed seeds, and greedy runs are bit-reproducible so re-running a
+  known seed is pure waste. Several instances run in parallel on disjoint lists
+  (`logs/seed_hunt_seeds.txt` + `logs/seed_hunt_{b,c,d,e}_seeds.txt`, seeds
+  5004/5017-5260), all sharing the one ledger. When a list is exhausted the
+  hunter idles and re-reads it every 10 minutes, so new seeds need no restart.
+* Guard tuning is closed: releasing earlier (release 10/6) died at 189,402
+  pieces on seed 5005 where the 12/8 record twin survived 5,974,009; earlier
+  engagement (10/6) and tighter release (6/2) are also worse. 12/8 latch is
+  the canonical record config.
+* `scripts/promote_record.sh` scans the ledger and hunter logs and promotes any
+  run above the stored record: writes `logs/CHAMPION.md`, bumps `RECORD` in
+  `scripts/campaign_status.sh` and appends the evidence to
+  `logs/best_history.log`. The hourly launchd job `com.mingming.tetris-promote`
+  runs it unattended, so a record found overnight is captured with evidence.
 * `bash scripts/campaign_health.sh` flags a campaign log with no output for
   20 minutes (QoS starvation strikes silently) or a missing launchd agent; run
   it every session and after a reboot.
@@ -299,8 +307,10 @@ density), so raising the record is a **seed search**:
   68,135 pieces on seed 5011); it has not beaten u802 yet and stays an
   exploration lane.
 * The teacher (`--heuristic`, default weights) is the absolute score engine:
-  ~21.4 points/piece deathless on seed 5002, now rerunning with a 500M-piece
-  cap (about 10.6B points at cap).
+  ~21.4 points/piece deathless on seed 5002. The 500M-piece cap run (~10.6B
+  points) is currently parked at 4.31M pieces in favor of one more hunter lane
+  (`logs/state_teacher_5002.state`; restore by moving its plist back from
+  `~/Library/LaunchAgents/tetris-disabled/`).
 
 ```bash
 BIN=./build/tetris_ai_eval OUT=logs/eval_x.log STATE=logs/x.state MAXP=100000000 \
