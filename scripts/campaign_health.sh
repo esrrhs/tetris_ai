@@ -10,7 +10,7 @@ now=$(date +%s)
 bad=0
 
 for f in logs/hunt_g12_5004.log logs/hunt_g12_5101.log logs/hunt_g12_5121.log \
-         logs/hunt_g12_5141.log logs/hunt_g12_5161.log; do
+         logs/hunt_g12_5141.log logs/hunt_g12_5161.log logs/hunt_g12_5401.log; do
   if [ ! -f "$f" ]; then
     printf '%-34s MISSING\n' "$f"
     bad=1
@@ -30,7 +30,7 @@ for f in logs/hunt_g12_5004.log logs/hunt_g12_5101.log logs/hunt_g12_5121.log \
   fi
 done
 
-for label in seedhunt seedhunt-b seedhunt-c seedhunt-d seedhunt-e; do
+for label in seedhunt seedhunt-b seedhunt-c seedhunt-d seedhunt-e seedhunt-f; do
   if launchctl list | grep -q "com.mingming.tetris-$label$"; then
     printf 'agent %-22s loaded\n' "$label"
   else
