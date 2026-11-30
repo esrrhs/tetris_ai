@@ -12,7 +12,7 @@ STALE_MIN=${1:-30}
 now=$(date +%s)
 uid=$(id -u)
 
-for label in seedhunt seedhunt-b seedhunt-c seedhunt-d seedhunt-e; do
+for label in seedhunt seedhunt-b seedhunt-c seedhunt-d seedhunt-e seedhunt-f seedhunt-g seedhunt-h seedhunt-i seedhunt-j; do
   pid=$(launchctl list | awk -v l="com.mingming.tetris-$label" '$3==l {print $1}')
   [ "$pid" = "-" ] || [ -z "$pid" ] && {
     echo "[watchdog] $(date '+%F %T') agent $label not running; kickstart"
@@ -30,7 +30,7 @@ age=$(( (now - newest) / 60 ))
 if [ "$age" -gt "$STALE_MIN" ]; then
   echo "[watchdog] $(date '+%F %T') fleet stale ${age} min (newest hunter log); kickstarting all" \
     >> logs/campaign_alerts.log
-  for label in seedhunt seedhunt-b seedhunt-c seedhunt-d seedhunt-e; do
+  for label in seedhunt seedhunt-b seedhunt-c seedhunt-d seedhunt-e seedhunt-f seedhunt-g seedhunt-h seedhunt-i seedhunt-j; do
     launchctl kickstart -k "gui/$uid/com.mingming.tetris-$label" 2>/dev/null
   done
 fi
