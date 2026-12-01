@@ -138,6 +138,12 @@ CLI：`--dense-reward` / `--no-dense-reward`，`--dense-coef`，`--line-coef`，
 - 用交叉熵训练与 PPO 完全相同的 `Actor`（合法落点 masked softmax），输出 `actor.pt` / `critic.pt` / `meta.txt`，可直接评估或作为 `--resume` 做 PPO 微调；
 - 每轮打印 `agree`（学生贪心与教师一致率）、`ce`、采样死亡数、贪心自评存活数，并保存检查点。
 
+以 PPO 冠军（`--resume ckpt_best_auto`，12 轮 × 6 局 × 2000 步，lr 1e-4）为起点蒸馏，
+教师一致率从 59% 提到 91%。蒸馏学生 `ckpt_dagger1_iter4` 只有约 22 分/块（冠军约 71），
+但存活时间远长：seed 7002 + 12/8 守卫下已过 4980 万块（超 11 亿分）零死亡，而冠军在
+同一 seed 下 41.5 万块就死了——比旧纪录 4.26 亿分高出 2.5 倍以上，也超过启发式教师自身
+10.6 亿分的成绩。蒸馏用密度换寿命，评价蒸馏模型要看**最终分数**而不是分/块。
+
 ```bash
 ./build/tetris_ai_pretrain --iters 20 --games 32 --steps 2000 --threads 8 \
   --hidden 256 --lr 5e-4 --backend cuda --state-features zero \
@@ -158,7 +164,8 @@ CLI：`--iters` `--games` `--steps` `--threads` `--hidden` `--epochs` `--mb` `--
 
 | 目录 | 来源 | 表现 |
 |---|---|---|
-| `ckpt_bc_ppo/` | DAgger 行为克隆 + 长局 PPO 微调（update **802**，当前最强模型） | 单局 **4.262 亿分**（597.4 万块 / 2,389,588 行，seed 5005，守卫 12/8，第 5,974,010 块自然死亡）；4.246 亿分（595.1 万块 / 2,380,529 行，seed 5002）；1.092 亿分（152.96 万块，seed 4001）；30k 块 x 5 局均分 230.7 万；早期 u673：131.3 万块 9029 万分、305,038 块 2297 万分（守卫 14/10） |
+| `ckpt_bc_ppo/` | DAgger 行为克隆 + 长局 PPO 微调（update **802**，短局密度最高） | 单局 **4.262 亿分**（597.4 万块 / 2,389,588 行，seed 5005，守卫 12/8，第 5,974,010 块自然死亡）；4.246 亿分（595.1 万块 / 2,380,529 行，seed 5002）；1.092 亿分（152.96 万块，seed 4001）；30k 块 x 5 局均分 230.7 万；早期 u673：131.3 万块 9029 万分、305,038 块 2297 万分（守卫 14/10） |
+| `ckpt_dagger1_iter4/` | 冠军向启发式教师蒸馏（12 轮，一致率 91%） | **当前最佳**：已超 11 亿分且仍在跑（49.8 万块以上、22.1 分/块，seed 7002，守卫 12/8，上限 1 亿块）；同一 seed 下冠军模型 41.5 万块即死亡 |
 
 包含 `actor.pt` / `critic.pt` / `meta.txt` / `actor.bin`；优化器状态 `optim.pt`、smoke 等实验产物由 `.gitignore` 排除。网页服务默认自动探测 `ckpt_bc_ppo`。
 
@@ -253,13 +260,14 @@ cmake --build build -j --target tetris_ai_eval
 1 亿块以上的长跑不会溢出。`bash scripts/campaign_status.sh` 一屏查看各 campaign 进度、
 存档时间、launchd 进程与纪录对比。
 
-#### 纪录狩猎（seed hunter）
+#### 纪录狩猎（seed hunter，当前暂停）
 
-模型纪录 426,204,840 由 `ckpt_best_auto` 取得，它与 `ckpt_bc_ppo`（update 802）行为完全一致
+旧模型纪录 426,204,840 由 `ckpt_best_auto` 取得，它与 `ckpt_bc_ppo`（update 802）行为完全一致
 （2026-12-01 实测：同一 seed 5016 跑 2,000 块，两者分数/行数完全相同，133,740 / 797）
 + 12/8 锁存守卫在 seed 5005 取得：5,974,009 块自然死亡，密度稳定在 70-72 分/块。同一配置
 下存活块数几乎完全由 seed 决定（已扫 5001-5016：3.2 万到 597 万块不等，密度基本不变），
-所以刷新纪录的关键是**种子搜索**：
+所以旧路线靠**种子搜索**刷纪录；模型优先路线（蒸馏）已验证单 seed 即可超旧纪录 2.5 倍，
+种子狩猎现已**暂停**，相关脚本保留备用：
 
 * `scripts/seed_hunt.sh`：按列表文件顺序跑未尝试的 seed，每 seed 独立存档
   `logs/state_hunt_g12_N.state`，结果追加到 `logs/seed_hunt_ledger.log`——它就是

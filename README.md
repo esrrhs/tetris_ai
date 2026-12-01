@@ -194,11 +194,13 @@ The default rollout cap is `maxStepsPerGame = 500`. A policy optimised only to
 `--out` `--resume`.
 
 Distilling the PPO champion (`--resume ckpt_best_auto`, 12 iters × 6 games ×
-2000 steps, lr 1e-4) raised teacher agreement from 59% to 91%. The result
-survived 500k pieces with the 12/8 guard on seed 7002, where the champion
-alone dies at 415k — but its score rate matches the teacher's (~22
-score/piece) rather than the champion's (~71), so distillation buys longevity
-at roughly 3x lower score density. Judge distilled models by final score.
+2000 steps, lr 1e-4) raised teacher agreement from 59% to 91%. The distilled
+student `ckpt_dagger1_iter4` only earns ~22 score/piece (vs the champion's ~71)
+but survives far longer: on seed 7002 with the 12/8 guard it passed 49.8M
+pieces (>1.1B score) with zero deaths while the champion dies at 415,098
+pieces — 2.5x+ past the old 426M record and already above the heuristic
+teacher's own 1.06B benchmark. Distillation buys longevity at ~3x lower score
+density; judge distilled models by final score, not density.
 
 ### Bundled weights
 
@@ -207,7 +209,8 @@ The final ready-to-load checkpoint is committed to the repo, trained with
 
 | Directory | Origin | Result |
 |---|---|---|
-| `ckpt_bc_ppo/` | DAgger imitation + long-horizon PPO fine-tune (update **802**, champion) | **426,204,840** in one game (5,974,009 pieces / 2,389,588 lines, seed 5005, guard 12/8, natural death at piece 5,974,010); 424,632,420 (5,951,360 pieces / 2,380,529 lines, seed 5002); 109,244,700 at 1,529,602 pieces (seed 4001); 2,306,660 mean over 30k x 5; earlier u673: 90,288,000 at 1,312,845 pieces, 22,973,480 at 305,038 (guard 14/10) |
+| `ckpt_bc_ppo/` | DAgger imitation + long-horizon PPO fine-tune (update **802**, best short-run density) | **426,204,840** in one game (5,974,009 pieces / 2,389,588 lines, seed 5005, guard 12/8, natural death at piece 5,974,010); 424,632,420 (5,951,360 pieces / 2,380,529 lines, seed 5002); 109,244,700 at 1,529,602 pieces (seed 4001); 2,306,660 mean over 30k x 5; earlier u673: 90,288,000 at 1,312,845 pieces, 22,973,480 at 305,038 (guard 14/10) |
+| `ckpt_dagger1_iter4/` | distillation of the champion toward the heuristic teacher (12 iters, 91% agreement) | **current best**: 1.1B+ and still running (49.8M+ pieces, 22.1 score/piece, seed 7002, guard 12/8, cap 100M pieces); the same seed kills the champion at 415,098 pieces |
 
 Contains `actor.pt` / `critic.pt` / `meta.txt` / `actor.bin`. Optimizer state, smoke
 runs and scratch checkpoints stay ignored by `.gitignore`. The web server auto-detects `ckpt_bc_ppo` on startup.
@@ -275,15 +278,18 @@ into `logs/best_history.log` (override with `LABEL` / `HISTORY`).
 `bash scripts/campaign_status.sh` prints one screen for the running campaigns
 (last progress, state mtimes, launchd agents, record comparison).
 
-#### Record hunt (seed hunter)
+#### Record hunt (seed hunter, currently paused)
 
-The model record 426,204,840 was set by `ckpt_best_auto`, which is behaviorally
+The old model record 426,204,840 was set by `ckpt_best_auto`, which is behaviorally
 identical to `ckpt_bc_ppo` (update 802): both produce the exact same trajectory on
 a fixed seed (verified 2026-12-01, seed 5016 / 2,000 pieces -> score 133,740,
 797 lines) + the 12/8 latch guard on seed 5005: 5,974,009 pieces until
 natural death, a steady 70-72 points/piece. With that config survival is decided
 almost entirely by the seed (5001-5016 swept: 32K to 5.97M pieces at unchanged
-density), so raising the record is a **seed search**:
+density), which is why seed search was used before the model-first pivot. It is
+now **paused** in favour of distillation (see above): the distilled student
+already beats the hunted record by 2.5x from a single seed. The machinery is
+kept for future use:
 
 * `scripts/seed_hunt.sh` walks untried seeds from a list file, one checkpoint per
   seed (`logs/state_hunt_g12_N.state`), appending outcomes to
