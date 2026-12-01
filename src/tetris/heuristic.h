@@ -22,4 +22,11 @@ double HeuristicOptionScore(const Game& g, const LegalOption& opt);
 int HeuristicBestOption(const Game& g,
                         const std::vector<LegalOption>& options);
 
+// Beam search over the previewed piece sequence (slower, much stronger than
+// the 1-ply score): returns the index of the best first move.
+// Objective: cumulative real score gained along the path plus a Dellacherie
+// board value at each frontier.
+int BeamBestOption(const Game& g, const std::vector<LegalOption>& options,
+                   int width, int depth);
+
 }  // namespace tetris
