@@ -81,4 +81,5 @@ cat > logs/CHAMPION.md <<EOF
 EOF
 sed -i '' "s/^RECORD=\${RECORD:-[0-9]*}$/RECORD=\${RECORD:-$score}/" scripts/campaign_status.sh
 echo "$date_s promote_record: NEW MODEL RECORD $score (seed=$seed pieces=$pieces lines=$lines $density/pc, survived=$survived capped=$capped, source=$src)" >> logs/best_history.log
+osascript -e "display notification \"score $score, $pieces pcs, seed $seed\" with title \"Tetris AI: NEW MODEL RECORD\"" 2>/dev/null || true
 echo "promote_record: PROMOTED $score (seed=$seed, $pieces pcs, $density/pc). logs/CHAMPION.md written, RECORD bumped."
