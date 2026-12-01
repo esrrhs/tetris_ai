@@ -51,6 +51,7 @@ const Weights& GetWeights() {
 struct ScoreTerms {
   double wScore = 0;
   double wCont = 0;
+  double wTetris = 0;  // weight on squared clean-well depth (tetris readiness)
 };
 
 const ScoreTerms& GetScoreTerms() {
@@ -58,6 +59,7 @@ const ScoreTerms& GetScoreTerms() {
     ScoreTerms d;
     if (const char* e = std::getenv("TETRIS_H_SCORE")) d.wScore = std::atof(e);
     if (const char* e = std::getenv("TETRIS_H_CONT")) d.wCont = std::atof(e);
+    if (const char* e = std::getenv("TETRIS_H_TETRIS")) d.wTetris = std::atof(e);
     return d;
   }();
   return s;
@@ -129,6 +131,8 @@ Feats EvalBoard(const Board& b) {
 
 namespace {
 
+double CleanWellDepth(const Board& b);
+
 // Weighted value of one locked placement (board quality + optional score gain).
 double LockValue(const Game& sim, const Result& r, int landing_y) {
   Feats f = EvalBoard(sim.board());
@@ -140,6 +144,11 @@ double LockValue(const Game& sim, const Result& r, int landing_y) {
              w.holes * f.holes + w.wells * f.wells + w.maxHeight * f.maxHeight;
   const double wScore = GetScoreTerms().wScore;
   if (wScore != 0.0) s += wScore * double(r.info.score_gain);
+  const double wTetris = GetScoreTerms().wTetris;
+  if (wTetris != 0.0) {
+    const double d = CleanWellDepth(sim.board());
+    s += wTetris * d * d;
+  }
   return s;
 }
 
@@ -184,11 +193,38 @@ double HeuristicOptionScore(const Game& g, const LegalOption& opt) {
 
 namespace {
 
+// Depth of the deepest clean well touching the floor: a column of empty cells
+// whose two neighbours are filled on every one of those rows.
+double CleanWellDepth(const Board& b) {
+  const auto& c = b.cells;
+  int best = 0;
+  for (int x = 0; x < kBoardWidth; ++x) {
+    int d = 0;
+    for (int y = kBoardHeight - 1; y >= 0; --y) {
+      if (c[static_cast<size_t>(y)][static_cast<size_t>(x)] != 0) break;
+      const bool l = (x == 0) ||
+                     (c[static_cast<size_t>(y)][static_cast<size_t>(x - 1)] != 0);
+      const bool r = (x == kBoardWidth - 1) ||
+                     (c[static_cast<size_t>(y)][static_cast<size_t>(x + 1)] != 0);
+      if (!(l && r)) break;
+      ++d;
+    }
+    if (d > best) best = d;
+  }
+  return double(best);
+}
+
 double BoardOnlyValue(const Board& b) {
   Feats f = EvalBoard(b);
   const Weights& w = GetWeights();
-  return w.rowTrans * f.rowTrans + w.colTrans * f.colTrans +
-         w.holes * f.holes + w.wells * f.wells + w.maxHeight * f.maxHeight;
+  double s = w.rowTrans * f.rowTrans + w.colTrans * f.colTrans +
+             w.holes * f.holes + w.wells * f.wells + w.maxHeight * f.maxHeight;
+  const double wTetris = GetScoreTerms().wTetris;
+  if (wTetris != 0.0) {
+    const double d = CleanWellDepth(b);
+    s += wTetris * d * d;
+  }
+  return s;
 }
 
 struct BeamNode {

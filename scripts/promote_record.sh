@@ -25,7 +25,9 @@ def add(seed, score, lines, pieces, src, survived="", capped=""):
 # Ledger (full finals and abbreviated backfill lines) and hunter-log finals.
 # Any line carrying score= and pieces= is a candidate; seed/lines/survived are
 # optional because backfilled entries are abbreviated.
-for f in glob.glob('logs/seed_hunt_*ledger.log*') + glob.glob('logs/hunt_g12_*.log'):
+for f in (glob.glob('logs/seed_hunt_*ledger.log*') +
+          glob.glob('logs/hunt_g12_*.log') +
+          glob.glob('logs/eval_distill_*.log')):
     for ln in open(f, errors='ignore'):
         if not ln.startswith(('score=', 'seed=')):
             continue
@@ -56,7 +58,11 @@ read -r score lines pieces seed survived capped src <<<"$best"
 if [ "$lines" -eq 0 ]; then lines="-"; else lines=$(printf "%'d" "$lines"); fi
 density=$(python3 -c "print(f'{$score/$pieces:.2f}')")
 date_s=$(date '+%Y-%m-%d %H:%M')
-md5=$(md5 -q ckpt_bc_ppo/actor.bin 2>/dev/null || echo unknown)
+ckpt="ckpt_bc_ppo"
+case "$src" in
+  *eval_distill_*) ckpt="ckpt_dagger1_iter4" ;;
+esac
+md5=$(md5 -q "$ckpt/actor.bin" 2>/dev/null || md5 -q "$ckpt/actor.pt" 2>/dev/null || echo unknown)
 
 if [ "$DRY" -eq 1 ]; then
   echo "promote_record: WOULD promote score=$score seed=$seed pieces=$pieces lines=$lines density=$density/pc source=$src"
@@ -73,7 +79,7 @@ cat > logs/CHAMPION.md <<EOF
 | lines | $lines |
 | score/piece | $density |
 | seed | $seed |
-| checkpoint | ckpt_bc_ppo (update 802, md5 $md5) |
+| checkpoint | $ckpt (md5 $md5) |
 | policy | greedy, latch guard 12/8 (engage tallest>=12 or holes>=8, release <=8 and <=4) |
 | outcome | survived=$survived hit_cap=$capped |
 | evidence | $src |
