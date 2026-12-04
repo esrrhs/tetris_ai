@@ -11,6 +11,7 @@
 #   4. 日志：logs/train.log（训练输出）、logs/eval.log（评估原始输出）、
 #      logs/eval_history.csv（一行一次评估，方便对比）、logs/status.txt。
 #
+# 默认参数即最终 10 万块演示模型的训练配方（2026-12-04，update 2701）。
 # 可用环境变量覆盖参数，默认值见下。
 set -uo pipefail
 
@@ -18,10 +19,11 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BIN="$ROOT/build/tetris_ai_train"
 EVAL_BIN="$ROOT/build/tetris_ai_eval"
 
-CKPT="${CKPT_DIR:-$ROOT/ckpt_bc_ppo_local}"
+export TETRIS_REWARD_SCALE="${TETRIS_REWARD_SCALE:-0.01}"
+CKPT="${CKPT_DIR:-$ROOT/ckpt_ppo_long}"
 SEED_CKPT="${SEED_CKPT:-$ROOT/ckpt_bc_ppo}"   # 首次启动时的种子权重
 LAST_GOOD="${CKPT}_last_good"
-BEST_DIR="${BEST_DIR:-$ROOT/ckpt_best_auto}"  # 长视界评估最优权重（自动维护）
+BEST_DIR="${BEST_DIR:-$ROOT/ckpt_ppo_long_best}"  # 长视界评估最优权重（自动维护）
 LOGDIR="${LOGDIR:-$ROOT/logs}"
 
 TRAIN_LOG="$LOGDIR/train.log"
@@ -32,33 +34,33 @@ PIDFILE="$LOGDIR/train.pid"
 BEST_SCORE_FILE="$LOGDIR/best_score.txt"
 BEST_HISTORY="$LOGDIR/best_history.log"
 
-# 训练参数（与 ckpt_bc_ppo 的元信息一致：hidden 256 / state-features zero）
-CHUNK="${CHUNK:-10}"           # 每个进程跑几个 update
-GAMES="${GAMES:-4}"            # 每个 update 的自我对局数
-MAX_STEPS="${MAX_STEPS:-4000}" # 每局步数上限（训练视界，截断处用 V(s_T) bootstrap）
+# 训练参数（最终 10 万块配方；hidden 256 / state-features zero）
+CHUNK="${CHUNK:-5}"             # 每个进程跑几个 update
+GAMES="${GAMES:-1}"             # 每个 update 的自我对局数（10 万步长局内存约 2GB）
+MAX_STEPS="${MAX_STEPS:-100000}" # 每局步数上限（截断处用 V(s_T) bootstrap）
 EPOCHS="${EPOCHS:-3}"
 MB="${MB:-1024}"
 LR="${LR:-2e-4}"
-ENT="${ENT:-0.02}"
-GAMMA="${GAMMA:-0.999}"         # 有效视野 1/(1-gamma)：0.997→333 步，0.999→1000 步
-DEATH="${DEATH:--50}"
-SURVIVAL="${SURVIVAL:-0.02}"
+ENT="${ENT:-0.005}"
+GAMMA="${GAMMA:-0.99999}"       # 有效视野约 1/(1-gamma) = 10 万步，覆盖整局
+DEATH="${DEATH:--50000}"        # reward scale 0.01 后约 -500
+SURVIVAL="${SURVIVAL:-1.0}"     # 每存活一步 +0.01（scale 后）
 INIT_DIR="${INIT_DIR:-}"      # 深度状态课程目录（*.state）；空=关闭
 INIT_PROB="${INIT_PROB:-0}"   # 每个训练对局从深度状态起步的概率
-THREADS="${THREADS:-4}"        # rollout 线程数
-OMP_THREADS="${OMP_THREADS:-4}"
+THREADS="${THREADS:-2}"        # rollout 线程数（8GB 机器留出余量）
+OMP_THREADS="${OMP_THREADS:-2}"
 HIDDEN="${HIDDEN:-256}"
 SF="${SF:-zero}"
 
 # 评估参数
-EVAL_GAMES="${EVAL_GAMES:-10}"
+EVAL_GAMES="${EVAL_GAMES:-5}"
 EVAL_PIECES="${EVAL_PIECES:-10000}"
 EVAL_SEED="${EVAL_SEED:-4001}"
-GUARD_HEIGHT="${GUARD_HEIGHT:-14}"    # eval guard: tallest column trigger
-GUARD_HOLES="${GUARD_HOLES:-10}"      # eval guard: hole-count trigger
+GUARD_HEIGHT="${GUARD_HEIGHT:-12}"    # eval guard: tallest column trigger
+GUARD_HOLES="${GUARD_HOLES:-8}"       # eval guard: hole-count trigger
 MILESTONE="${MILESTONE:-25}"          # 每跨过 N 个 update 做一次长评估
-MILESTONE_GAMES="${MILESTONE_GAMES:-5}"
-MILESTONE_PIECES="${MILESTONE_PIECES:-30000}"
+MILESTONE_GAMES="${MILESTONE_GAMES:-3}"
+MILESTONE_PIECES="${MILESTONE_PIECES:-100000}"
 
 mkdir -p "$LOGDIR" "$CKPT"
 

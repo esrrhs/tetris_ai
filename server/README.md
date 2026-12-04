@@ -53,7 +53,8 @@ TETRIS_PORT=8080 LD_LIBRARY_PATH=/usr/local/lib ./host/build/tetris_server lua
 
 宿主只读三个开关：`<lua 目录>`、`--model_dir=...`、`--once`、`--jit_type=0|1|2`。
 模型参数固定 `hidden=256` / `state-features=zero`，与 `ckpt_bc_ppo` 训练时一致
-（该权重来自 DAgger 行为克隆 + 长局 PPO 微调，10 万块 × 10 局零死亡）。
+（update 2701：10 万块长局 PPO 从 u802 冠军续训，贪心评测 10 个种子全部打满
+10 万块、零死亡，平均 713.5 万分 / 71.35 分每块）。
 
 生命周期沿用 flua 约定：`main.init` 建 HTTP 服务，`main.update` 每帧泵 IO 并分发请求，
 `main.fini` 收尾。每次调用都是独立的顶层 Call，帧 arena 在入口 Reset —— 所以可变状态

@@ -21,6 +21,10 @@ ckpt_*/
 !ckpt_bc_ppo/critic.pt
 # LibTorch-free export used by the production web service.
 !ckpt_bc_ppo/actor.bin
+# Historical distilled survival model kept for reference.
+!ckpt_dagger1_iter4/
+!ckpt_dagger1_iter4/actor.pt
+!ckpt_dagger1_iter4/meta.txt
 
 # Temp / scratch
 /tmp/
