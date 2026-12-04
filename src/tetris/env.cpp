@@ -1,6 +1,24 @@
 #include "tetris/env.h"
 
+#include <cstdlib>
+
 namespace tetris {
+namespace {
+
+// Scales every learning reward (legacy default 1). With gamma ~1 over
+// 100K-piece episodes the raw returns reach ~1e5, which a zero-init linear
+// value head cannot track; TETRIS_REWARD_SCALE=0.01 keeps value regression
+// well-conditioned while preserving all relative reward weights.
+double RewardScale() {
+  static const double s = [] {
+    const char* e = std::getenv("TETRIS_REWARD_SCALE");
+    const double v = e ? std::atof(e) : 1.0;
+    return v > 0.0 ? v : 1.0;
+  }();
+  return s;
+}
+
+}  // namespace
 
 void Env::EnsureActivePiece() {
   // After a lock, the next empty Step spawns. If spawn collides → Done.
@@ -50,13 +68,19 @@ double Env::ShapeReward(const BoardMetrics& before, const BoardMetrics& after,
     reward += static_cast<double>(reward_.denseCoef) *
               static_cast<double>(phiBefore - reward_.gamma * phiAfter);
   }
-  return reward;
+  return reward * RewardScale();
 }
 
 EnvStepResult Env::Reset(int64_t seed) {
   game_ = Game(seed);
   EnsureActivePiece();
   return MakeResult(0.0, 0, 0, 0);
+}
+
+bool Env::LoadState(std::istream& is) {
+  if (!game_.LoadState(is)) return false;
+  if (!game_.Done() && !game_.HasActivePiece()) EnsureActivePiece();
+  return true;
 }
 
 void Env::EncodeActorState(std::array<float, kStateSize>& out) const {

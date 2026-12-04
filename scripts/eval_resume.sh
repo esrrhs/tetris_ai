@@ -20,16 +20,20 @@ STATE=${STATE:?STATE required}
 MAXP=${MAXP:-100000000}
 SAVE_EVERY=${SAVE_EVERY:-100000}
 ARGS=${ARGS:-}
+SNAP_DIR=${SNAP_DIR:-}
 LABEL=${LABEL:-$(basename "$OUT" .log)}
 HISTORY=${HISTORY:-logs/best_history.log}
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+
+SNAP_ARG=""
+[ -n "$SNAP_DIR" ] && SNAP_ARG="--state-snap-dir $SNAP_DIR"
 
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   start=0
   [ -f "$OUT" ] && start=$(wc -l <"$OUT" | tr -d ' ')
   echo "[wrapper] invocation start $(date '+%Y-%m-%d %H:%M:%S') maxp=$MAXP state=$STATE" >>"$OUT"
   # shellcheck disable=SC2086
-  "$BIN" $ARGS --max-pieces "$MAXP" \
+  "$BIN" $ARGS --max-pieces "$MAXP" $SNAP_ARG \
     --state-ckpt "$STATE" --save-every "$SAVE_EVERY" >>"$OUT" 2>&1 </dev/null
   code=$?
   final=""

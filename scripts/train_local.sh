@@ -43,6 +43,8 @@ ENT="${ENT:-0.02}"
 GAMMA="${GAMMA:-0.999}"         # 有效视野 1/(1-gamma)：0.997→333 步，0.999→1000 步
 DEATH="${DEATH:--50}"
 SURVIVAL="${SURVIVAL:-0.02}"
+INIT_DIR="${INIT_DIR:-}"      # 深度状态课程目录（*.state）；空=关闭
+INIT_PROB="${INIT_PROB:-0}"   # 每个训练对局从深度状态起步的概率
 THREADS="${THREADS:-4}"        # rollout 线程数
 OMP_THREADS="${OMP_THREADS:-4}"
 HIDDEN="${HIDDEN:-256}"
@@ -203,6 +205,7 @@ while :; do
     --threads "$THREADS" --games "$GAMES" --max-steps "$MAX_STEPS" \
     --epochs "$EPOCHS" --mb "$MB" --lr "$LR" --ent "$ENT" --gamma "$GAMMA" \
     --death-penalty "$DEATH" --survival-bonus "$SURVIVAL" \
+    --init-state-dir "$INIT_DIR" --init-state-prob "$INIT_PROB" \
     --updates "$TARGET" --snapshot-every 1 >>"$TRAIN_LOG" 2>&1 &
   child=$!
   wait "$child"

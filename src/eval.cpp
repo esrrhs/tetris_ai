@@ -38,6 +38,7 @@ struct Args {
   int guardReleaseHeight = 8;
   float guardReleaseHoles = 4.f;
   std::string stateCkpt;  // full game state file (save + resume, one game)
+  std::string snapDir;    // numbered state snapshots for training curriculum
   int saveEvery = 1000000;
   bool help = false;
 };
@@ -81,6 +82,7 @@ void parseArgs(int argc, char** argv, Args& a) {
   a.guardReleaseHoles = static_cast<float>(
       std::atof(argValue(argc, argv, "--guard-release-holes", "4")));
   a.stateCkpt = argValue(argc, argv, "--state-ckpt", "");
+  a.snapDir = argValue(argc, argv, "--state-snap-dir", "");
   a.saveEvery = std::atoi(argValue(argc, argv, "--save-every", "1000000"));
 }
 
@@ -238,6 +240,7 @@ int main(int argc, char** argv) {
     cfg.guard = args.guard;
     cfg.guardMaxHeight = args.guardHeight;
     cfg.stateFile = args.stateCkpt;
+    cfg.snapDir = args.snapDir;
     cfg.saveEvery = args.saveEvery;
     cfg.guardHoles = args.guardHoles;
     cfg.filterRisk = args.filterRisk;

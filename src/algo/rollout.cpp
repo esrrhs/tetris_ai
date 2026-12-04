@@ -4,6 +4,7 @@
 #include <cstring>
 #include <mutex>
 #include <random>
+#include <sstream>
 #include <thread>
 
 #include "algo/ppo.h"
@@ -23,7 +24,21 @@ void playGame(torch_nn::Actor* actor, torch_nn::Critic* critic,
 
   tetris::Env env(cfg.reward);
   int64_t gameSeed = static_cast<int64_t>(rng());
-  env.Reset(gameSeed);
+
+  // Learning games may resume from a deep, long-lived board so the policy
+  // visits states it would otherwise almost never reach (deaths in eval occur
+  // far past the median training episode length). League eval always resets.
+  bool resumed = false;
+  if (collectTransitions && !cfg.initStates.empty() &&
+      cfg.initStateProb > 0.f) {
+    std::uniform_real_distribution<float> coin(0.f, 1.f);
+    if (coin(rng) < cfg.initStateProb) {
+      size_t idx = static_cast<size_t>(rng() % cfg.initStates.size());
+      std::istringstream iss(cfg.initStates[idx]);
+      resumed = env.LoadState(iss);
+    }
+  }
+  if (!resumed) env.Reset(gameSeed);
 
   int steps = 0;
   epLines = 0;

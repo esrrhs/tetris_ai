@@ -47,6 +47,9 @@ struct EvalConfig {
   // written here every `saveEvery` pieces and loaded on start (resume).
   std::string stateFile;
   int saveEvery = 1000000;  // pieces between writes (0 disables saving)
+  // When non-empty, also dump a numbered game-state snapshot here every
+  // `saveEvery` pieces (training-curriculum harvest; no resume semantics).
+  std::string snapDir;
   tetris::EnvRewardConfig reward{};  // shaping unused for metrics; lines/score from Game
 };
 

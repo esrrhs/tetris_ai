@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "tetris/env.h"
@@ -79,6 +80,13 @@ struct RolloutConfig {
   // Learning always collects exactly gamesPerUpdate games with the current actor.
   float historicalProb = 0.2f;
   const HistoricalPool* historicalPool = nullptr;
+
+  // Deep-state curriculum: with probability initStateProb each learning game
+  // starts from a serialized Game state instead of an empty board, so PPO
+  // actually samples the long-horizon states where deaths happen. League-eval
+  // games always start fresh.
+  std::vector<std::string> initStates;
+  float initStateProb = 0.0f;
 };
 
 struct ModelSet {

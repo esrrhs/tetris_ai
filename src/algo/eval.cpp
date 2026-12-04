@@ -216,6 +216,15 @@ EvalResult evaluateGame(torch_nn::Actor& actor, const EvalConfig& cfg) {
 
     if (nextSave > 0 && env.game().PiecesPlaced() >= nextSave) {
       saveState();
+      if (!local.snapDir.empty()) {
+        char name[256];
+        std::snprintf(name, sizeof(name), "state_%lld_%lld.state",
+                      static_cast<long long>(out.seed),
+                      static_cast<long long>(env.game().PiecesPlaced()));
+        std::string path = local.snapDir + "/" + name;
+        std::ofstream os(path, std::ios::trunc);
+        if (os) env.game().SaveState(os);
+      }
       nextSave = env.game().PiecesPlaced() + local.saveEvery;
     }
 

@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <istream>
 #include <optional>
 #include <vector>
 
@@ -98,6 +99,10 @@ class Env {
   // New game; Step({}) until an active piece exists (or Done).
   // Returns actor-facing state (no bag peek).
   EnvStepResult Reset(int64_t seed);
+
+  // Resume from a serialized Game state (mid-game curriculum starts).
+  // Returns false if the stream does not hold a valid state.
+  bool LoadState(std::istream& is);
 
   // Apply LegalOptions()[id] (or the given option). Respawns after lock.
   EnvStepResult Step(int placement_id);

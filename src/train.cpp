@@ -11,7 +11,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -48,6 +50,8 @@ struct Args {
   std::string out = "ckpt";
   std::string resume;
   std::string backend = "cpu";  // cuda | mps | cpu (explicit; no auto)
+  std::string initStateDir;     // deep-state curriculum source (*.state)
+  float initStateProb = 0.0f;   // fraction of learning games resumed
 
   bool denseReward = true;
   float denseCoef = 0.01f;
@@ -108,6 +112,9 @@ void parseArgs(int argc, char** argv, Args& a) {
   a.backend = argValue(argc, argv, "--backend", a.backend.c_str());
   const char* res = argValue(argc, argv, "--resume", "");
   if (*res) a.resume = res;
+  a.initStateDir = argValue(argc, argv, "--init-state-dir", "");
+  a.initStateProb =
+      float(std::atof(argValue(argc, argv, "--init-state-prob", "0.0")));
 
   if (hasFlag(argc, argv, "--dense-reward")) a.denseReward = true;
   if (hasFlag(argc, argv, "--no-dense-reward")) a.denseReward = false;
@@ -435,6 +442,33 @@ int main(int argc, char** argv) {
   rcfg.reward.wMaxHeight = args.wMaxHeight;
   rcfg.reward.survivalBonus = args.survivalBonus;
   rcfg.reward.gamma = args.gamma;
+
+  if (!args.initStateDir.empty() && args.initStateProb > 0.f) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(args.initStateDir, ec)) {
+      if (!entry.is_regular_file(ec)) continue;
+      if (entry.path().extension() != ".state") continue;
+      std::ifstream in(entry.path(), std::ios::binary);
+      if (!in) continue;
+      std::string text((std::istreambuf_iterator<char>(in)),
+                       std::istreambuf_iterator<char>());
+      std::istringstream probe(text);
+      tetris::Game probeGame(0);
+      if (!probeGame.LoadState(probe)) continue;
+      rcfg.initStates.push_back(std::move(text));
+    }
+    if (rcfg.initStates.empty()) {
+      std::fprintf(stderr, "[init-states] no valid *.state under %s\n",
+                   args.initStateDir.c_str());
+      return 1;
+    }
+    rcfg.initStateProb = args.initStateProb;
+    std::printf("[init-states] dir=%s prob=%.2f loaded=%zu\n",
+                args.initStateDir.c_str(), rcfg.initStateProb,
+                rcfg.initStates.size());
+    std::fflush(stdout);
+  }
 
   algo::ModelSet models;
   models.actor = &cpuActor;
