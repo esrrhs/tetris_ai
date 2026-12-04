@@ -121,9 +121,9 @@
     <div class="modal-card">
       <div class="modal-head"><h2>规则与算法</h2><button class="btn btn-ghost" id="btnRulesClose">关闭</button></div>
       <div class="modal-body">
-        <p><b>驱动方式</b>：前端每次向 <code>POST /api/game/step</code> 请求一步，服务端让策略在该盘面的所有合法落点中挑一个，返回落点决策与这个方块从出生、旋转、平移到直落锁定的完整帧序列。前端按帧绘制，因此一次请求就是一次完整的方块表现；<code>/api/game/tick</code> 则用于手动模式逐格推进。</p>
-        <p><b>决策后端</b>：默认使用 DAgger 行为克隆 + 长局 PPO 微调得到的 Actor（270 维状态、18 维落点特征），它会给每个候选落点打分，侧栏展示 softmax 概率最高的 6 个。切换到「启发式教师」则使用 Dellacherie / El-Tetris 盘面评估加一步生成失败前瞻。</p>
-        <p><b>环境</b>：10×20 可见区、7-bag 出块、下 5 块公开预览，动作是「旋转 / 平移后直落」的落点选择；消行计分为 40 / 100 / 300 / 1200 并有连击加成。死亡条件是新方块在出生点碰撞。</p>
+        <p><b>驱动方式</b>：前端每次向 <code>POST /api/game/step</code> 请求一步，服务端让策略在该盘面的所有合法落点中挑一个，返回落点决策与这个方块从出生、旋转、平移到直落锁定的完整帧序列。前端按帧绘制，因此一次请求就是一次完整的方块表现；<code>/api/game/tick</code> 则用于手动模式逐格推进（仅在调用 Step/Tick 时推进游戏时间）。</p>
+        <p><b>决策后端</b>：默认使用 10 万块视野长局 PPO 训练的 Actor（<code>ckpt_bc_ppo</code> / update 2701，<code>hidden=256</code>、<code>state-features=zero</code>、<code>γ=0.99999</code>，无守卫无教师评测 10/10 局打满 10 万块、均分 713.5 万；服务端通过零依赖轻量 C++ MLP 加载 <code>actor.bin</code> 推理）。模型接收 270 维盘面状态（袋计数置零不偷看）与 18 维候选落点特征，给每个合法落点打分，侧栏展示 softmax 概率最高的 6 个。切换到「启发式教师」则使用 Dellacherie / El-Tetris 7 项盘面特征评估加一步生成失败前瞻。</p>
+        <p><b>环境与规则</b>：10×20 可见区、确定性种子 7-bag 出块、下 5 块公开预览（不消耗 RNG），4 态形状表 + 基础墙踢，动作是「旋转 / 平移后直落」的落点选择；消行计分为 1/2/3/4 行 → 40 / 100 / 300 / 1200，连消加成 <code>40 × combo</code>（64 位累计）。死亡条件是新方块在出生点与已锁定格子重叠。</p>
         <p><b>会话</b>：浏览器用 <code>X-Session-Id</code> 隔离牌局，刷新页面会回到同一局；点「新开一局」用同一会话重新发牌。</p>
       </div>
     </div>
